@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CAAR Entregas</title>
+<meta name="claude:search" content="Aplicativo de controle de entrega de provas às escolas: o motorista registra quem recebeu, assinatura, foto e localização, mesmo sem internet; a escola confirma o recebimento; a equipe acompanha em tempo real e imprime comprovantes. Funciona como um protocolo de entrega digital ou romaneio eletrônico.">
+<meta name="theme-color" content="#0a5c7a">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+/* VOICE: ferramenta de trabalho de campo, sóbria e legível ao sol.
+   IDEA: o romaneio de entrega em papel, agora com carimbo de hora, assinatura e foto.
+   PICTURE: a própria lista de paradas da rota, com o progresso do dia.
+   COLOUR/TYPE: azul-petróleo dominante, papel branco, coral só para alertas; fonte do sistema (funciona offline).
+   LAYOUT: coluna única no celular; painel em tabela larga no computador. */
+:root{color-scheme:light dark;--bg:light-dark(#f4f6f7,#0e1a21);--card:light-dark(#fff,#15252e);--ink:light-dark(#13212e,#e6eef2);--mut:light-dark(#5a6b78,#93a7b4);--line:light-dark(#dbe3e8,#28404d);--pri:#0a5c7a;--pri2:light-dark(#e3f0f5,#173947);--alert:#d9482b;--ok:#1d7f4e;--warn:#b7791f;--blue:#1f63c6}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.15;margin:0 0 .4em;text-wrap:balance}h1{font-size:24px}h2{font-size:20px}h3{font-size:17px}
+button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
+.btn{min-height:44px;padding:10px 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-weight:600}
+.btn.pri{background:var(--pri);border-color:var(--pri);color:#fff}.btn.alert{background:var(--alert);border-color:var(--alert);color:#fff}
+.btn.ghost{background:transparent;border-color:transparent}.btn.sm{min-height:36px;padding:6px 12px;font-size:14px}
+.btn:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #f2b84b;outline-offset:2px}
+.btn[disabled]{opacity:.55;cursor:default}
+input,select,textarea{width:100%;min-height:44px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+textarea{min-height:88px;resize:vertical}
+label{display:block;font-weight:600;font-size:14px;margin:12px 0 4px}label .req{color:var(--alert)}
+.mut{color:var(--mut)}.sm-t{font-size:14px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{position:sticky;top:0;z-index:5;background:var(--pri);color:#fff;padding:10px max(4vw,14px);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.top .t{font-weight:700;font-size:17px;flex:1 1 auto}.top .t small{display:block;font-weight:400;opacity:.85;font-size:13px}
+.top .btn{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.25);color:#fff}
+.net{font-size:13px;padding:4px 10px;border-radius:99px;background:rgba(255,255,255,.15);white-space:nowrap}
+.net.off{background:#f2b84b;color:#3a2600}
+.demo{background:#fff4d6;color:#4a3500;padding:8px max(4vw,14px);font-size:14px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.demo label{display:inline-flex;gap:6px;margin:0;font-weight:600;align-items:center}.demo input{width:auto;min-height:0}
+main{max-width:1240px;margin:0 auto;padding:16px max(4vw,14px) 60px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:12px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.row>.grow{flex:1 1 220px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:0 14px}
+.chip{display:inline-block;font-size:13px;font-weight:700;padding:3px 10px;border-radius:99px;white-space:nowrap}
+.s-PENDENTE{background:light-dark(#eceff1,#24343d);color:var(--mut)}.s-ENTREGUE{background:light-dark(#e1ecfb,#1a3150);color:var(--blue)}
+.s-CONFIRMADA{background:light-dark(#dcf2e6,#173827);color:var(--ok)}.s-DIVERGENCIA{background:light-dark(#fde3dd,#47201a);color:var(--alert)}
+.s-NAO_ENTREGUE{background:light-dark(#fbefd6,#3f3015);color:var(--warn)}.s-LOCAL{background:#f2b84b;color:#3a2600}.s-ERRO{background:var(--alert);color:#fff}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#13212e;color:#fff;padding:12px 18px;border-radius:12px;z-index:50;max-width:90vw;box-shadow:0 8px 30px #0005}
+.empty{text-align:center;padding:40px 10px;color:var(--mut)}
+.modal{position:fixed;inset:0;background:#0008;z-index:40;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:4vh 10px}
+.modal>.box{background:var(--card);border-radius:16px;width:min(720px,100%);padding:18px;position:relative}
+.x{position:absolute;right:10px;top:10px}
+</style>
+<div id="app"></div>
+<div id="print"></div>
+
+<style>
+.login{max-width:420px;margin:6vh auto 0}
+.brand{display:flex;gap:14px;align-items:center;margin-bottom:18px}
+.brand svg{flex:none}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:10px;margin-bottom:14px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+.kpi b{display:block;font-size:clamp(24px,4vw,32px);line-height:1.1}.kpi span{font-size:13px;color:var(--mut)}
+.bar{height:10px;background:var(--line);border-radius:99px;overflow:hidden;display:flex}.bar i{display:block;height:100%}
+.stop{display:flex;gap:12px;align-items:flex-start;padding:14px;border-bottom:1px solid var(--line);cursor:pointer}
+.stop:last-child{border-bottom:0}.stop .n{flex:none;width:34px;height:34px;border-radius:50%;background:var(--pri2);color:var(--pri);display:grid;place-items:center;font-weight:800}
+.stop.done .n{background:var(--ok);color:#fff}.stop .b{flex:1}
+.tabs{display:flex;gap:6px;overflow-x:auto;margin-bottom:12px}.tabs .btn[aria-selected=true]{background:var(--pri);color:#fff;border-color:var(--pri)}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--mut);font-weight:700;background:var(--card);position:sticky;top:0}
+tr.cl{cursor:pointer}tr.cl:hover td{background:var(--pri2)}
+.scroll{overflow-x:auto}
+canvas.sig{width:100%;height:180px;border:2px dashed var(--line);border-radius:12px;background:#fff;touch-action:none;display:block}
+.thumb{max-width:100%;max-height:240px;border-radius:10px;border:1px solid var(--line);display:block;margin-top:6px}
+.pick{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:10px}
+.pick div{padding:8px 10px;border-bottom:1px solid var(--line);cursor:pointer;font-size:14px}.pick div:hover{background:var(--pri2)}
+.ord{display:grid;grid-template-columns:30px minmax(0,1fr) 90px 70px auto;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}
+.ord input{min-height:38px;padding:6px 8px;font-size:14px}
+.aviso{border-left:4px solid var(--pri);padding:10px 12px;background:var(--pri2);border-radius:8px;margin-bottom:10px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut);font-size:12px}.stack td:empty{display:none}
+.ord{grid-template-columns:26px minmax(0,1fr) 70px 56px auto}}
+@media print{body{background:#fff;color:#000}#app,.toast,.modal{display:none!important}#print{display:block!important}}
+#print{display:none}
+.comp{font:12pt/1.4 Arial,sans-serif;color:#000;padding:10mm;page-break-after:always}
+.comp h1{font-size:14pt;text-align:center;margin:8px 0 12px}.comp .cab{text-align:center;font-size:10pt;line-height:1.3}
+.comp table{font-size:10.5pt}.comp td,.comp th{border:1px solid #999;padding:5px 7px;color:#000;position:static}
+.comp img{max-height:60mm;max-width:100%}.comp .rod{font-size:9pt;color:#444;margin-top:10px}
+</style>
+<script src="config.js"></script>
+<script>if(!window.CAAR_API_URL)document.write('<script src="demo.js"><\/script>')</script>
+<script>
+{
+const API = (window.CAAR_API_URL || '').trim();
+const DEMO = !API;
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+const pad = n => String(n).padStart(2, '0');
+const agoraISO = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
+const hoje = () => agoraISO().slice(0, 10);
+const dataBR = s => { if (!s) return ''; const [d, h] = String(s).split('T'); const p = d.split('-'); return (p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : d) + (h ? ' ' + h.slice(0, 5) : ''); };
+const STATUS = { PENDENTE:'Aguardando entrega', ENTREGUE:'Entregue · falta a escola confirmar', CONFIRMADA:'Recebimento confirmado', DIVERGENCIA:'Problema informado', NAO_ENTREGUE:'Não entregue', LOCAL:'Salva no celular · falta enviar', ERRO:'Erro ao enviar' };
+const chip = s => `<span class="chip s-${esc(s)}">${esc(STATUS[s] || s)}</span>`;
+const FUNCOES = ['Diretor(a)','Coordenador(a)','Secretário(a) escolar','Professor(a)','Porteiro(a)','Vigia','Auxiliar administrativo','Outro'];
+
+/* ---------- armazenamento no aparelho (IndexedDB) ---------- */
+const idb = {
+  db: null,
+  open() { return this.db ? Promise.resolve(this.db) : new Promise((ok, no) => {
+    const r = indexedDB.open('caar_entregas', 1);
+    r.onupgradeneeded = () => { r.result.createObjectStore('kv'); r.result.createObjectStore('fila', { keyPath: 'envio_id' }); };
+    r.onsuccess = () => ok(this.db = r.result); r.onerror = () => no(r.error);
+  }); },
+  async tx(store, mode, fn) { const db = await this.open(); return new Promise((ok, no) => { const t = db.transaction(store, mode); const q = fn(t.objectStore(store)); t.oncomplete = () => ok(q && q.result); t.onerror = () => no(t.error); }); },
+  get(s, k) { return this.tx(s, 'readonly', o => o.get(k)); },
+  put(s, v, k) { return this.tx(s, 'readwrite', o => k === undefined ? o.put(v) : o.put(v, k)); },
+  del(s, k) { return this.tx(s, 'readwrite', o => o.delete(k)); },
+  all(s) { return this.tx(s, 'readonly', o => o.getAll()); }
+};
+
+/* ---------- estado ---------- */
+const S = { sessao: null, simOff: false, dados: null, aba: 'entregas', rotaSel: null, filtro: { av: '', data: '', reg: '', st: '', q: '' }, fila: [] };
+const online = () => DEMO ? !S.simOff : navigator.onLine;
+
+function toast(msg, ms = 3200) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), ms); }
+function modal(html) { fecharModal(); const m = document.createElement('div'); m.className = 'modal'; m.id = 'modal'; m.innerHTML = `<div class="box"><button class="btn ghost x" data-a="fechar" aria-label="Fechar">✕</button>${html}</div>`; m.addEventListener('click', e => { if (e.target === m) fecharModal(); }); document.body.appendChild(m); return m; }
+function fecharModal() { $('#modal')?.remove(); }
+
+/* ---------- comunicação com o servidor ---------- */
+async function api(acao, d = {}) {
+  const body = JSON.stringify({ acao, token: S.sessao?.token, ...d });
+  if (!online()) throw new Error('OFFLINE');
+  let j;
+  if (DEMO) { await sleep(200); j = JSON.parse(window.DemoServer.post(body)); }
+  else {
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 45000);
+    try { const r = await fetch(API, { method: 'POST', body, signal: ctl.signal }); j = await r.json(); }
+    catch (e) { throw new Error('OFFLINE'); } finally { clearTimeout(t); }
+  }
+  if (j.sessao && acao !== 'registrar_entregas') { toast(j.erro); await sair(); throw new Error(j.erro); }
+  return j;
+}
+
+/* ---------- sessão ---------- */
+async function iniciar() {
+  try { S.sessao = await idb.get('kv', 'sessao'); } catch (e) { S.sessao = null; }
+  if ('serviceWorker' in navigator && !DEMO) navigator.serviceWorker.register('sw.js').catch(() => {});
+  window.addEventListener('online', () => { barra(); sincronizar(); });
+  window.addEventListener('offline', barra);
+  setInterval(() => { if (S.sessao?.usuario.perfil === 'MOTORISTA') sincronizar(); }, 60000);
+  render();
+}
+async function sair() { S.sessao = null; S.dados = null; try { await idb.del('kv', 'sessao'); } catch (e) {} render(); }
+
+function render() {
+  const u = S.sessao?.usuario;
+  const demo = DEMO ? `<div class="demo">Modo demonstração: os dados ficam só neste aparelho. Logins de teste: <b>caar</b>, <b>mot01</b> ou o INEP <b>23061944</b>, todos com a senha <b>1234</b>.
+    <label><input type="checkbox" id="simOff" ${S.simOff ? 'checked' : ''}> Simular sem internet</label></div>` : '';
+  $('#app').innerHTML = `<header class="top"><div class="t">CAAR Entregas<small>${u ? esc(u.nome) : 'SME Caucaia · Célula de Avaliação'}</small></div>
+    <span class="net" id="net"></span>${u ? `<button class="btn sm" data-a="sair">Sair</button>` : ''}</header>${demo}<main id="main"></main>`;
+  barra();
+  if (!u) return telaLogin();
+  if (u.perfil === 'MOTORISTA') return telaMotorista();
+  if (u.perfil === 'ESCOLA') return telaEscola();
+  return telaCAAR();
+}
+function barra() {
+  const n = $('#net'); if (!n) return;
+  const pend = S.fila.length;
+  n.className = 'net' + (online() ? '' : ' off');
+  n.textContent = (online() ? 'Online' : 'Sem internet') + (pend ? ` · ${pend} a enviar` : '');
+}
+
+function telaLogin() {
+  $('#main').innerHTML = `<div class="login card">
+    <div class="brand"><svg width="54" height="54" viewBox="0 0 54 54" aria-hidden="true"><rect width="54" height="54" rx="14" fill="#0a5c7a"/><path d="M12 20h22v18H12z" fill="#fff"/><path d="M34 25h5l4 6v7h-9z" fill="#cfe6ee"/><circle cx="18" cy="39" r="4" fill="#13212e" stroke="#fff" stroke-width="2"/><circle cx="37" cy="39" r="4" fill="#13212e" stroke="#fff" stroke-width="2"/><path d="m17 29 4 4 8-8" stroke="#0a5c7a" stroke-width="3" fill="none" stroke-linecap="round"/></svg>
+    <div><h1>Entrega de avaliações</h1><div class="mut sm-t">Prefeitura de Caucaia · SME · CAAR</div></div></div>
+    <form id="fLogin"><label for="lg">Login</label><input id="lg" autocomplete="username" autocapitalize="none" required>
+    <label for="sn">Senha</label><input id="sn" type="password" autocomplete="current-password" required>
+    <p class="mut sm-t">Escolas e superintendentes: use o mesmo login e senha do CAEd. Motoristas e equipe da CAAR: use o acesso fornecido pela CAAR.</p>
+    <button class="btn pri" style="width:100%">Entrar</button><p id="lerr" style="color:var(--alert)"></p></form></div>`;
+  $('#fLogin').onsubmit = async e => {
+    e.preventDefault(); $('#lerr').textContent = '';
+    try {
+      const r = await api('login', { login: $('#lg').value, senha: $('#sn').value });
+      if (!r.ok) { $('#lerr').textContent = r.erro; return; }
+      S.sessao = { token: r.token, usuario: r.usuario, config: r.config };
+      await idb.put('kv', S.sessao, 'sessao'); render();
+    } catch (err) { $('#lerr').textContent = err.message === 'OFFLINE' ? 'Sem internet. O primeiro login precisa de conexão; depois o app funciona sem sinal.' : err.message; }
+  };
+}
+
+/* =================================================================== MOTORISTA */
+async function telaMotorista() {
+  S.fila = await idb.all('fila'); barra();
+  const chave = 'mot_' + S.sessao.usuario.login;
+  try { const r = await api('dados_motorista'); if (r.ok) { S.dados = r; await idb.put('kv', r, chave); } }
+  catch (e) { S.dados = await idb.get('kv', chave); }
+  if (!S.dados) { $('#main').innerHTML = `<div class="empty">Ainda não há rotas baixadas neste celular. Conecte-se à internet uma vez para baixar as rotas.</div>`; return; }
+  sincronizar();
+  desenharMotorista();
+}
+function paradaLocal(p) {
+  const f = S.fila.find(x => x.parada_id === p.Parada_ID);
+  if (!f) return { ...p };
+  return { ...p, Status: f.erro ? 'ERRO' : 'LOCAL', _f: f, Recebido_por: f.recebido_por, Entregue_em: f.momento };
+}
+function desenharMotorista() {
+  const d = S.dados, h = hoje();
+  const rotas = [...d.rotas].sort((a, b) => (a.Data === h ? -1 : b.Data === h ? 1 : 0) || String(b.Data).localeCompare(a.Data));
+  if (!S.rotaSel || !rotas.find(r => r.Rota_ID === S.rotaSel)) S.rotaSel = rotas[0]?.Rota_ID;
+  const rota = rotas.find(r => r.Rota_ID === S.rotaSel);
+  const erros = S.fila.filter(f => f.erro);
+  let html = `<div class="row" style="margin-bottom:12px"><div class="grow"><label for="selRota" style="margin-top:0">Rota</label>
+    <select id="selRota">${rotas.map(r => `<option value="${esc(r.Rota_ID)}" ${r.Rota_ID === S.rotaSel ? 'selected' : ''}>${esc(dataBR(r.Data))} · ${esc(r.Avaliacao)}${r.Data === h ? ' (hoje)' : ''}</option>`).join('')}</select></div>
+    <button class="btn" data-a="sync" style="align-self:flex-end">Enviar agora</button></div>`;
+  if (erros.length) html += `<div class="card" style="border-color:var(--alert)"><b>${erros.length} registro(s) não foram aceitos pelo servidor.</b> Abra a parada marcada em vermelho para corrigir.</div>`;
+  if (!rota) { $('#main').innerHTML = html + `<div class="empty">Nenhuma rota atribuída a você.</div>`; ligarMotorista(); return; }
+  const ps = d.paradas.filter(p => p.Rota_ID === rota.Rota_ID).sort((a, b) => a.Ordem - b.Ordem).map(paradaLocal);
+  const feitas = ps.filter(p => p.Status !== 'PENDENTE').length;
+  html += `<div class="card"><h2>${esc(rota.Avaliacao)} · ${esc(dataBR(rota.Data))}</h2>${rota.Descricao ? `<p class="mut">${esc(rota.Descricao)}</p>` : ''}
+    <div class="row"><div class="grow"><div class="bar"><i style="width:${ps.length ? feitas / ps.length * 100 : 0}%;background:var(--ok)"></i></div></div><b>${feitas} de ${ps.length}</b></div>
+    <div class="row" style="margin-top:10px"><button class="btn sm" data-a="folha" data-id="${esc(rota.Rota_ID)}">Imprimir folha da rota (reserva em papel)</button></div></div>
+    <div class="card" style="padding:0">${ps.map(p => `<div class="stop ${p.Status !== 'PENDENTE' ? 'done' : ''}" data-a="parada" data-id="${esc(p.Parada_ID)}" role="button" tabindex="0">
+      <div class="n">${p.Status !== 'PENDENTE' ? '✓' : esc(p.Ordem)}</div><div class="b"><b>${esc(p.Escola)}</b>
+      <div class="mut sm-t">${esc(unidade(p.Unidade_ID).Endereco)}${unidade(p.Unidade_ID).Bairro ? ' · ' + esc(unidade(p.Unidade_ID).Bairro) : ''}</div>
+      <div class="sm-t">${esc(p.Material || '')}${p.Volumes ? ` · ${esc(p.Volumes)} volume(s)` : ''}</div>
+      <div style="margin-top:4px">${chip(p.Status)} ${p.Recebido_por ? `<span class="sm-t mut">${esc(p.Recebido_por)} · ${esc(dataBR(p.Entregue_em))}</span>` : ''}</div></div></div>`).join('')}</div>`;
+  $('#main').innerHTML = html; ligarMotorista();
+}
+function ligarMotorista() { const s = $('#selRota'); if (s) s.onchange = () => { S.rotaSel = s.value; desenharMotorista(); }; }
+function unidade(id) { return (S.dados?.unidades || []).find(u => u.ID === id) || {}; }
+
+function abrirParada(id) {
+  const p = paradaLocal(S.dados.paradas.find(x => x.Parada_ID === id)); const u = unidade(p.Unidade_ID);
+  const info = `<h2>${esc(p.Escola)}</h2><p class="mut sm-t">INEP ${esc(p.INEP)} · ${esc(u.Regiao)}<br>${esc(u.Endereco)} ${u.Bairro ? '· ' + esc(u.Bairro) : ''}${u.Contato ? `<br>Telefone da escola: ${esc(u.Contato)}` : ''}</p>
+    <p><b>Material:</b> ${esc(p.Material || '-')} · <b>Volumes:</b> ${esc(p.Volumes || '-')}</p>`;
+  if (p.Status === 'PENDENTE' || p.Status === 'ERRO') {
+    modal(info + (p._f?.erro ? `<p style="color:var(--alert)"><b>Servidor recusou:</b> ${esc(p._f.erro)}</p>` : '') +
+      `<div class="row"><button class="btn pri grow" data-a="form" data-id="${esc(id)}" data-t="ENTREGUE">Registrar entrega</button>
+       <button class="btn grow" data-a="form" data-id="${esc(id)}" data-t="NAO_ENTREGUE">Não foi possível entregar</button></div>`);
+  } else {
+    modal(info + `<p>${chip(p.Status)}</p><p>Recebido por <b>${esc(p.Recebido_por || '-')}</b> ${p.Funcao ? '(' + esc(p.Funcao) + ')' : ''} em ${esc(dataBR(p.Entregue_em))}</p>
+      ${p.Anotacao_Escola ? `<div class="aviso"><b>Anotação da escola:</b> ${esc(p.Anotacao_Escola)}</div>` : ''}
+      <button class="btn" data-a="comp" data-id="${esc(id)}">Ver comprovante</button>`);
+  }
+}
+
+function formEntrega(id, tipo) {
+  const p = S.dados.paradas.find(x => x.Parada_ID === id);
+  const ant = S.fila.find(x => x.parada_id === id) || {};
+  const cfg = S.sessao.config || {};
+  const ent = tipo === 'ENTREGUE';
+  const m = modal(`<h2>${ent ? 'Registrar entrega' : 'Entrega não realizada'}</h2><p class="mut">${esc(p.Escola)}</p>
+   <form id="fEnt">${ent ? `
+    <div class="grid2"><div><label for="fNome">Nome de quem recebeu <span class="req">*</span></label><input id="fNome" required value="${esc(ant.recebido_por)}"></div>
+    <div><label for="fFun">Função</label><select id="fFun">${FUNCOES.map(f => `<option ${ant.funcao === f ? 'selected' : ''}>${f}</option>`).join('')}</select></div>
+    <div><label for="fTel">Telefone de quem recebeu</label><input id="fTel" type="tel" inputmode="tel" value="${esc(ant.telefone)}" placeholder="(85) 9...."></div>
+    <div><label for="fVol">Volumes entregues</label><input id="fVol" inputmode="numeric" value="${esc(ant.volumes || p.Volumes)}"></div></div>` : `
+    <label for="fMot">Motivo <span class="req">*</span></label><select id="fMot">${['Escola fechada','Ninguém autorizado para receber','Endereço não localizado','Recusa no recebimento','Outro'].map(o => `<option>${o}</option>`).join('')}</select>`}
+    <label for="fAnot">Anotações / intercorrências${ent ? '' : ' <span class="req">*</span>'}</label>
+    <textarea id="fAnot" placeholder="Ex.: caixa com lacre rompido, recebido pelo vigia porque a direção estava em reunião, etc.">${esc(ant.anotacao)}</textarea>
+    <label for="fFoto">Foto do material entregue${cfg.EXIGIR_FOTO === 'SIM' && ent ? ' <span class="req">*</span>' : ' (opcional)'}</label>
+    <input id="fFoto" type="file" accept="image/*" capture="environment"><img id="fPrev" class="thumb" alt="" ${ant.foto ? `src="${ant.foto}"` : 'hidden'}>
+    ${ent ? `<label>Assinatura de quem recebeu${cfg.EXIGIR_ASSINATURA === 'NAO' ? '' : ' <span class="req">*</span>'}</label><canvas class="sig" id="sig"></canvas>
+    <button type="button" class="btn sm ghost" id="sigLimpa">Limpar assinatura</button>` : ''}
+    <p class="mut sm-t" id="gps">Obtendo localização…</p>
+    <p id="ferr" style="color:var(--alert)"></p>
+    <button class="btn pri" style="width:100%">Salvar registro</button></form>`);
+  let foto = ant.foto || '', gps = {}, sigVazia = true;
+  navigator.geolocation?.getCurrentPosition(
+    g => { gps = { lat: g.coords.latitude.toFixed(6), lng: g.coords.longitude.toFixed(6), prec: Math.round(g.coords.accuracy) }; const el = $('#gps'); if (el) el.textContent = `Localização registrada (precisão de ${gps.prec} m).`; },
+    () => { const el = $('#gps'); if (el) el.textContent = 'Localização indisponível; o registro será salvo sem ela.'; },
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+  if (!navigator.geolocation) $('#gps').textContent = 'Este aparelho não informa localização.';
+  $('#fFoto').onchange = async e => { const f = e.target.files[0]; if (!f) return; foto = await comprimir(f); const im = $('#fPrev'); im.src = foto; im.hidden = false; };
+  const cv = $('#sig');
+  if (cv) {
+    const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    cv.width = r.width * dpr; cv.height = r.height * dpr;
+    const c = cv.getContext('2d'); c.scale(dpr, dpr); c.fillStyle = '#fff'; c.fillRect(0, 0, r.width, r.height);
+    c.lineWidth = 2.4; c.lineCap = 'round'; c.lineJoin = 'round'; c.strokeStyle = '#0b1b3a';
+    let des = false;
+    const pt = e => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+    cv.onpointerdown = e => { des = true; cv.setPointerCapture(e.pointerId); c.beginPath(); c.moveTo(...pt(e)); };
+    cv.onpointermove = e => { if (!des) return; c.lineTo(...pt(e)); c.stroke(); sigVazia = false; };
+    cv.onpointerup = cv.onpointercancel = () => { des = false; };
+    $('#sigLimpa').onclick = () => { c.fillStyle = '#fff'; c.fillRect(0, 0, r.width, r.height); sigVazia = true; };
+  }
+  $('#fEnt').onsubmit = async e => {
+    e.preventDefault();
+    const it = { envio_id: uuid(), parada_id: id, rota_id: p.Rota_ID, escola: p.Escola, situacao: tipo, momento: agoraISO(), ...gps, foto };
+    if (ent) {
+      Object.assign(it, { recebido_por: $('#fNome').value.trim(), funcao: $('#fFun').value, telefone: $('#fTel').value.trim(), volumes: $('#fVol').value.trim(), anotacao: $('#fAnot').value.trim() });
+      if (!it.recebido_por) return $('#ferr').textContent = 'Informe o nome de quem recebeu.';
+      if (cfg.EXIGIR_ASSINATURA !== 'NAO' && sigVazia) return $('#ferr').textContent = 'Peça a assinatura de quem recebeu.';
+      if (cfg.EXIGIR_FOTO === 'SIM' && !foto) return $('#ferr').textContent = 'Tire a foto do material entregue.';
+      if (!sigVazia) it.assinatura = reduzirAssinatura(cv);
+    } else {
+      it.anotacao = $('#fMot').value + ($('#fAnot').value.trim() ? ': ' + $('#fAnot').value.trim() : '');
+      if (!$('#fAnot').value.trim()) return $('#ferr').textContent = 'Descreva o que aconteceu.';
+    }
+    if (ant.envio_id) await idb.del('fila', ant.envio_id);
+    await idb.put('fila', it);
+    S.fila = await idb.all('fila');
+    fecharModal(); desenharMotorista(); barra();
+    toast(online() ? 'Registro salvo. Enviando…' : 'Registro salvo no celular. Será enviado quando houver internet.');
+    sincronizar();
+  };
+}
+function reduzirAssinatura(cv) {
+  const w = 600, h = Math.round(cv.height / cv.width * w), o = document.createElement('canvas'); o.width = w; o.height = h;
+  o.getContext('2d').drawImage(cv, 0, 0, w, h); return o.toDataURL('image/png');
+}
+function comprimir(file) {
+  return new Promise(ok => { const img = new Image(); img.onload = () => {
+    const k = Math.min(1, 1280 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(img.src); ok(c.toDataURL('image/jpeg', 0.7));
+  }; img.onerror = () => ok(''); img.src = URL.createObjectURL(file); });
+}
+
+let sincronizando = false;
+async function sincronizar() {
+  if (sincronizando || !S.sessao || !online()) return;
+  const pend = (await idb.all('fila')).filter(f => !f.erro);
+  if (!pend.length) return;
+  sincronizando = true;
+  try {
+    for (let i = 0; i < pend.length; i += 3) {
+      const lote = pend.slice(i, i + 3);
+      const r = await api('registrar_entregas', { itens: lote });
+      if (!r.ok) { if (r.sessao) toast('Sessão expirada: saia e entre de novo para enviar os registros.'); break; }
+      for (const res of r.resultados) {
+        const f = lote.find(x => x.envio_id === res.envio_id);
+        if (res.ok) {
+          await idb.del('fila', res.envio_id);
+          const p = S.dados?.paradas.find(x => x.Parada_ID === f.parada_id);
+          if (p) Object.assign(p, { Status: f.situacao, Recebido_por: f.recebido_por || '', Funcao: f.funcao || '', Entregue_em: f.momento, Anotacao_Motorista: f.anotacao || '' });
+        } else { f.erro = res.erro; await idb.put('fila', f); }
+      }
+    }
+    try { const r = await api('dados_motorista'); if (r.ok) S.dados = r; } catch (e) {}
+    if (S.dados) await idb.put('kv', S.dados, 'mot_' + S.sessao.usuario.login);
+  } catch (e) { /* sem conexão: tenta de novo depois */ }
+  sincronizando = false;
+  S.fila = await idb.all('fila'); barra();
+  if (S.sessao?.usuario.perfil === 'MOTORISTA' && !$('#modal')) { const before = S.fila.length; desenharMotorista(); if (!before) toast('Tudo enviado para a CAAR.'); }
+}
+
+/* =================================================================== ESCOLA */
+async function telaEscola() {
+  $('#main').innerHTML = `<div class="empty">Carregando…</div>`;
+  try { const r = await api('dados_escola'); if (!r.ok) throw new Error(r.erro); S.dados = r; await idb.put('kv', r, 'esc_' + S.sessao.usuario.login); }
+  catch (e) { S.dados = await idb.get('kv', 'esc_' + S.sessao.usuario.login); if (!S.dados) { $('#main').innerHTML = `<div class="empty">Sem conexão. Tente novamente quando houver internet.</div>`; return; } toast('Sem internet: mostrando os últimos dados baixados.'); }
+  desenharEscola();
+}
+function desenharEscola() {
+  const d = S.dados, u = d.unidade;
+  const ps = [...d.paradas].sort((a, b) => String(b.Data).localeCompare(a.Data));
+  const avisos = [...d.avisos].sort((a, b) => String(b.Data).localeCompare(a.Data));
+  $('#main').innerHTML = `<div class="card"><h1>${esc(u.Escola)}</h1><p class="mut">INEP ${esc(u.INEP)} · ${esc(u.Regiao)}${u.Condicao === 'Anexo' ? ` · Anexo da ${esc(u.Escola_Sede)}` : ''}</p>
+    <div class="kpis" style="margin:0">${[['PENDENTE', 'A caminho'], ['ENTREGUE', 'Para confirmar'], ['CONFIRMADA', 'Confirmadas'], ['DIVERGENCIA', 'Com problema']].map(([s, t]) => `<div class="kpi"><b>${ps.filter(p => p.Status === s).length}</b><span>${t}</span></div>`).join('')}</div></div>
+    ${avisos.length ? `<h2>Avisos da CAAR</h2>` + avisos.map(a => `<div class="aviso"><div class="sm-t mut">${esc(dataBR(a.Data))} · ${esc(a.Autor)}</div><div>${esc(a.Mensagem)}</div>
+      ${a.Resposta ? `<div class="sm-t" style="margin-top:6px"><b>Resposta da escola:</b> ${esc(a.Resposta)}</div>` : `<button class="btn sm" style="margin-top:8px" data-a="responder" data-id="${esc(a.Aviso_ID)}">Responder</button>`}</div>`).join('') : ''}
+    <h2 style="margin-top:18px">Entregas para esta unidade</h2>
+    ${ps.length ? ps.map(p => `<div class="card"><div class="row"><div class="grow"><b>${esc(p.Avaliacao)}</b> · ${esc(dataBR(p.Data))}<div class="sm-t mut">${esc(p.Material || '')}${p.Volumes ? ` · ${esc(p.Volumes)} volume(s) previsto(s)` : ''} · Motorista: ${esc(p.Motorista_Nome)}</div></div>${chip(p.Status)}</div>
+      ${p.Entregue_em && p.Status !== 'PENDENTE' ? `<p class="sm-t">${p.Status === 'NAO_ENTREGUE' ? 'Tentativa em' : 'Entregue em'} <b>${esc(dataBR(p.Entregue_em))}</b>${p.Recebido_por ? ` · recebido por <b>${esc(p.Recebido_por)}</b> ${p.Funcao ? '(' + esc(p.Funcao) + ')' : ''}` : ''}${p.Volumes_Entregues ? ` · ${esc(p.Volumes_Entregues)} volume(s)` : ''}</p>` : ''}
+      ${p.Anotacao_Motorista ? `<p class="sm-t"><b>Anotação do motorista:</b> ${esc(p.Anotacao_Motorista)}</p>` : ''}
+      ${p.Confirmado_em ? `<p class="sm-t"><b>${p.Confirmacao === 'OK' ? 'Confirmado' : 'Problema informado'}</b> por ${esc(p.Confirmado_por)} em ${esc(dataBR(p.Confirmado_em))}${p.Anotacao_Escola ? `: ${esc(p.Anotacao_Escola)}` : ''}</p>` : ''}
+      <div class="row">${['PENDENTE', 'ENTREGUE', 'NAO_ENTREGUE'].includes(p.Status) ? `<button class="btn pri sm" data-a="confirmar" data-id="${esc(p.Parada_ID)}">Confirmar recebimento</button><button class="btn sm" data-a="problema" data-id="${esc(p.Parada_ID)}">Informar problema</button>` : ''}
+      ${p.Status !== 'PENDENTE' ? `<button class="btn sm" data-a="comp" data-id="${esc(p.Parada_ID)}">Comprovante</button>` : ''}</div></div>`).join('') : `<div class="empty">Nenhuma entrega programada para esta unidade.</div>`}`;
+}
+function formConfirmar(id, div) {
+  modal(`<h2>${div ? 'Informar problema na entrega' : 'Confirmar recebimento'}</h2><form id="fConf">
+   <div class="grid2"><div><label for="cNome">Seu nome <span class="req">*</span></label><input id="cNome" required></div>
+   <div><label for="cFun">Função</label><select id="cFun">${FUNCOES.map(f => `<option>${f}</option>`).join('')}<option>Superintendente</option></select></div></div>
+   <label for="cAnot">Anotações / intercorrências${div ? ' <span class="req">*</span>' : ''}</label><textarea id="cAnot" placeholder="${div ? 'Descreva o problema: material faltando, caixa violada, turma sem prova…' : 'Opcional'}"></textarea>
+   <p id="cerr" style="color:var(--alert)"></p><button class="btn ${div ? 'alert' : 'pri'}" style="width:100%">${div ? 'Enviar problema à CAAR' : 'Confirmar'}</button></form>`);
+  $('#fConf').onsubmit = async e => {
+    e.preventDefault();
+    try { const r = await api('confirmar_recebimento', { parada_id: id, situacao: div ? 'DIVERGENCIA' : 'OK', nome: $('#cNome').value.trim(), funcao: $('#cFun').value, anotacao: $('#cAnot').value.trim() });
+      if (!r.ok) return $('#cerr').textContent = r.erro; fecharModal(); toast('Registrado. A CAAR já pode ver.'); telaEscola();
+    } catch (err) { $('#cerr').textContent = 'Sem internet. Tente de novo quando houver conexão.'; }
+  };
+}
+function formResponder(id) {
+  modal(`<h2>Responder aviso</h2><form id="fResp"><label for="rNome">Seu nome</label><input id="rNome" required><label for="rTxt">Resposta</label><textarea id="rTxt" required></textarea><p id="rerr" style="color:var(--alert)"></p><button class="btn pri" style="width:100%">Enviar</button></form>`);
+  $('#fResp').onsubmit = async e => { e.preventDefault();
+    try { const r = await api('responder_aviso', { aviso_id: id, nome: $('#rNome').value, resposta: $('#rTxt').value }); if (!r.ok) return $('#rerr').textContent = r.erro; fecharModal(); telaEscola(); }
+    catch (err) { $('#rerr').textContent = 'Sem internet.'; } };
+}
+
+/* =================================================================== CAAR */
+async function telaCAAR(silencioso) {
+  if (!silencioso) $('#main').innerHTML = `<div class="empty">Carregando painel…</div>`;
+  try { const r = await api('painel'); if (!r.ok) throw new Error(r.erro); S.dados = r; }
+  catch (e) { if (!S.dados) { $('#main').innerHTML = `<div class="empty">Sem conexão com o servidor.</div>`; return; } }
+  desenharCAAR();
+  clearTimeout(S.tRef); S.tRef = setTimeout(() => { if (S.sessao?.usuario.perfil === 'CAAR' && !$('#modal')) telaCAAR(true); }, 60000);
+}
+function paradasFiltradas() {
+  const d = S.dados, f = S.filtro, rot = Object.fromEntries(d.rotas.map(r => [r.Rota_ID, r]));
+  return d.paradas.filter(p => rot[p.Rota_ID] && rot[p.Rota_ID].Status !== 'CANCELADA').map(p => ({ ...p, _r: rot[p.Rota_ID] }))
+    .filter(p => (!f.av || p._r.Avaliacao === f.av) && (!f.data || p._r.Data === f.data) && (!f.reg || p.Regiao === f.reg) && (!f.st || p.Status === f.st)
+      && (!f.q || (p.Escola + ' ' + p.INEP + ' ' + p.Recebido_por).toLowerCase().includes(f.q.toLowerCase())));
+}
+function desenharCAAR() {
+  const d = S.dados, f = S.filtro, ps = paradasFiltradas();
+  const cont = s => ps.filter(p => p.Status === s).length;
+  const tot = ps.length || 1;
+  const avs = [...new Set([...d.avaliacoes, ...d.rotas.map(r => r.Avaliacao)])], datas = [...new Set(d.rotas.map(r => r.Data))].sort().reverse();
+  const regs = [...new Set(d.unidades.map(u => u.Regiao).filter(Boolean))].sort();
+  const sel = (id, opts, v, t) => `<div><label for="${id}">${t}</label><select id="${id}"><option value="">Todas</option>${opts.map(o => `<option value="${esc(o[0] ?? o)}" ${v === (o[0] ?? o) ? 'selected' : ''}>${esc(o[1] ?? o)}</option>`).join('')}</select></div>`;
+  const ok = cont('CONFIRMADA'), en = cont('ENTREGUE'), dv = cont('DIVERGENCIA'), ne = cont('NAO_ENTREGUE'), pe = cont('PENDENTE');
+  let html = `<div class="row" style="justify-content:space-between;margin-bottom:6px"><h1 style="margin:0">Painel de entregas</h1><span class="mut sm-t">Atualizado ${esc(dataBR(d.agora))}</span></div>
+   <div class="card"><div class="grid2">${sel('fAv', avs, f.av, 'Avaliação')}${sel('fData', datas.map(x => [x, dataBR(x)]), f.data, 'Data')}${sel('fReg', regs, f.reg, 'Região')}${sel('fSt', Object.keys(STATUS).slice(0, 5).map(k => [k, STATUS[k]]), f.st, 'Situação')}
+   <div><label for="fQ">Buscar escola, INEP ou recebedor</label><input id="fQ" value="${esc(f.q)}"></div></div></div>
+   <div class="kpis">${[[ps.length, 'Paradas'], [pe, 'Aguardando entrega'], [en, 'Entregues sem confirmação'], [ok, 'Confirmadas pela escola'], [dv, 'Problemas informados'], [ne, 'Não entregues']].map(([n, t]) => `<div class="kpi"><b>${n}</b><span>${t}</span></div>`).join('')}</div>
+   <div class="bar" style="margin-bottom:16px" title="Progresso">${[[ok, 'var(--ok)'], [en, 'var(--blue)'], [dv, 'var(--alert)'], [ne, 'var(--warn)']].map(([n, c]) => `<i style="width:${n / tot * 100}%;background:${c}"></i>`).join('')}</div>
+   <div class="tabs" role="tablist">${[['entregas', 'Entregas'], ['rotas', 'Rotas'], ['avisos', 'Avisos às escolas']].map(([k, t]) => `<button class="btn sm" role="tab" aria-selected="${S.aba === k}" data-a="aba" data-id="${k}">${t}</button>`).join('')}
+   <span style="flex:1"></span><button class="btn sm pri" data-a="novaRota">+ Nova rota</button><button class="btn sm" data-a="novoAviso">+ Aviso</button><button class="btn sm" data-a="csv">Exportar planilha</button></div>`;
+  if (S.aba === 'entregas') {
+    html += ps.length ? `<div class="card scroll" style="padding:0"><table class="stack"><thead><tr><th>Data</th><th>Avaliação</th><th>Escola</th><th>Região</th><th>Situação</th><th>Recebido por</th><th>Hora</th><th>Motorista</th><th>Anotações</th></tr></thead><tbody>
+      ${ps.sort((a, b) => String(b._r.Data).localeCompare(a._r.Data) || a.Rota_ID.localeCompare(b.Rota_ID) || a.Ordem - b.Ordem).map(p => `<tr class="cl" data-a="detalhe" data-id="${esc(p.Parada_ID)}"><td>${esc(dataBR(p._r.Data))}</td><td>${esc(p._r.Avaliacao)}</td><td><b>${esc(p.Escola)}</b><div class="mut">${esc(p.INEP)}</div></td><td>${esc(p.Regiao)}</td><td>${chip(p.Status)}</td>
+      <td>${esc(p.Recebido_por)}${p.Funcao ? `<div class="mut">${esc(p.Funcao)}${p.Telefone ? ' · ' + esc(p.Telefone) : ''}</div>` : ''}</td><td>${esc(p.Entregue_em ? dataBR(p.Entregue_em).slice(11) : '')}</td><td>${esc(p._r.Motorista_Nome)}</td>
+      <td>${esc([p.Anotacao_Motorista, p.Anotacao_Escola].filter(Boolean).join(' · '))}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty">Nenhuma entrega com esses filtros. Crie uma rota em “+ Nova rota”.</div>`;
+  } else if (S.aba === 'rotas') {
+    const rs = d.rotas.filter(r => (!f.av || r.Avaliacao === f.av) && (!f.data || r.Data === f.data)).sort((a, b) => String(b.Data).localeCompare(a.Data));
+    html += rs.length ? rs.map(r => { const pr = d.paradas.filter(p => p.Rota_ID === r.Rota_ID), fe = pr.filter(p => p.Status !== 'PENDENTE').length;
+      return `<div class="card"><div class="row"><div class="grow"><b>${esc(r.Rota_ID)} · ${esc(r.Avaliacao)} · ${esc(dataBR(r.Data))}</b><div class="mut sm-t">${esc(r.Motorista_Nome)} · ${pr.length} parada(s)${r.Descricao ? ' · ' + esc(r.Descricao) : ''}</div></div>
+      ${r.Status === 'CANCELADA' ? '<span class="chip s-NAO_ENTREGUE">Cancelada</span>' : `<b>${fe}/${pr.length}</b>`}</div>
+      <div class="bar" style="margin:8px 0"><i style="width:${pr.length ? fe / pr.length * 100 : 0}%;background:var(--ok)"></i></div>
+      <div class="row"><button class="btn sm" data-a="folha" data-id="${esc(r.Rota_ID)}">Imprimir folha da rota</button><button class="btn sm" data-a="compRota" data-id="${esc(r.Rota_ID)}">Imprimir comprovantes</button>
+      ${r.Status !== 'CANCELADA' ? `<button class="btn sm ghost" data-a="cancelar" data-id="${esc(r.Rota_ID)}">Cancelar rota</button>` : ''}</div></div>`; }).join('') : `<div class="empty">Nenhuma rota.</div>`;
+  } else {
+    const av = [...d.avisos].sort((a, b) => String(b.Data).localeCompare(a.Data));
+    html += av.length ? `<div class="card scroll" style="padding:0"><table class="stack"><thead><tr><th>Data</th><th>Escola</th><th>Mensagem</th><th>Lido</th><th>Resposta</th></tr></thead><tbody>${av.map(a => `<tr><td>${esc(dataBR(a.Data))}</td><td>${esc(a.Escola)}</td><td>${esc(a.Mensagem)}</td><td>${a.Lido_em ? esc(dataBR(a.Lido_em)) : '<span class="mut">não lido</span>'}</td><td>${esc(a.Resposta)}${a.Respondido_por ? `<div class="mut">${esc(a.Respondido_por)}</div>` : ''}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty">Nenhum aviso enviado.</div>`;
+  }
+  $('#main').innerHTML = html;
+  [['fAv', 'av'], ['fData', 'data'], ['fReg', 'reg'], ['fSt', 'st']].forEach(([id, k]) => $('#' + id).onchange = e => { S.filtro[k] = e.target.value; desenharCAAR(); });
+  $('#fQ').oninput = e => { S.filtro.q = e.target.value; clearTimeout(S.tQ); S.tQ = setTimeout(() => { desenharCAAR(); const q = $('#fQ'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }, 350); };
+}
+
+async function detalheCAAR(id) {
+  const p = paradasFiltradas().find(x => x.Parada_ID === id) || S.dados.paradas.find(x => x.Parada_ID === id);
+  const r = S.dados.rotas.find(x => x.Rota_ID === p.Rota_ID);
+  modal(`<h2>${esc(p.Escola)}</h2><p>${chip(p.Status)}</p>
+   <table><tbody>${[['Avaliação / data', `${r.Avaliacao} · ${dataBR(r.Data)}`], ['Motorista', r.Motorista_Nome], ['Material', `${p.Material || '-'} · ${p.Volumes || '-'} volume(s) previsto(s)`],
+     ['Entrega', p.Entregue_em ? `${dataBR(p.Entregue_em)} · ${p.Volumes_Entregues || '-'} volume(s)` : '-'], ['Recebido por', [p.Recebido_por, p.Funcao, p.Telefone].filter(Boolean).join(' · ') || '-'],
+     ['Localização', p.Latitude ? `${p.Latitude}, ${p.Longitude} (±${p.Precisao_m} m)` : '-'], ['Anotação do motorista', p.Anotacao_Motorista || '-'],
+     ['Confirmação da escola', p.Confirmado_em ? `${p.Confirmacao === 'OK' ? 'Confirmado' : 'Problema'} · ${p.Confirmado_por} (${p.Confirmado_funcao}) · ${dataBR(p.Confirmado_em)}` : 'Ainda não confirmou'],
+     ['Anotação da escola', p.Anotacao_Escola || '-'], ['Recebido no servidor', dataBR(p.Sincronizado_em) || '-']].map(([a, b]) => `<tr><th style="position:static;width:38%">${esc(a)}</th><td>${esc(b)}</td></tr>`).join('')}</tbody></table>
+   ${p.Latitude ? `<p class="sm-t"><a href="https://www.google.com/maps?q=${encodeURIComponent(p.Latitude + ',' + p.Longitude)}" target="_blank" rel="noopener">Abrir localização no mapa</a></p>` : ''}
+   <div id="imgs" class="grid2"></div>
+   <div class="row" style="margin-top:12px"><button class="btn pri" data-a="comp" data-id="${esc(id)}">Imprimir comprovante</button><button class="btn" data-a="avisoEscola" data-id="${esc(id)}">Enviar aviso a esta escola</button></div>`);
+  const box = $('#imgs');
+  for (const [k, t] of [['Assinatura_ID', 'Assinatura'], ['Foto_ID', 'Foto']]) {
+    if (!p[k]) continue;
+    try { const a = await api('arquivo', { id: p[k] }); if (a.ok && box) box.insertAdjacentHTML('beforeend', `<div><label>${t}</label><img class="thumb" src="${esc(a.dataUrl)}" alt="${t}"></div>`); } catch (e) {}
+  }
+}
+
+function formRota() {
+  const d = S.dados, sel = [];
+  const m = modal(`<h2>Nova rota de entrega</h2><form id="fRota"><div class="grid2">
+    <div><label for="rData">Data <span class="req">*</span></label><input id="rData" type="date" value="${hoje()}" required></div>
+    <div><label for="rAv">Avaliação <span class="req">*</span></label><select id="rAv">${d.avaliacoes.map(a => `<option>${esc(a)}</option>`).join('')}</select></div>
+    <div><label for="rMot">Motorista <span class="req">*</span></label><select id="rMot">${d.motoristas.map(x => `<option value="${esc(x.login)}">${esc(x.nome)}</option>`).join('')}</select></div>
+    <div><label for="rDesc">Descrição</label><input id="rDesc" placeholder="Ex.: Rota Praia, manhã"></div>
+    <div><label for="rMat">Material padrão</label><input id="rMat" placeholder="Ex.: Caixa de provas + malote"></div>
+    <div><label for="rReg">Filtrar por região</label><select id="rReg"><option value="">Todas</option>${[...new Set(d.unidades.map(u => u.Regiao).filter(Boolean))].sort().map(r => `<option>${esc(r)}</option>`).join('')}</select></div></div>
+    <label for="rBusca">Adicionar escolas na ordem do percurso (toque para incluir)</label><input id="rBusca" placeholder="Nome ou INEP"><div class="pick" id="rPick"></div>
+    <label>Paradas da rota</label><div id="rOrd"></div>
+    <p id="rerr" style="color:var(--alert)"></p><button class="btn pri" style="width:100%">Criar rota</button></form>`);
+  const desenhaPick = () => {
+    const q = $('#rBusca').value.toLowerCase(), rg = $('#rReg').value;
+    const l = d.unidades.filter(u => !sel.find(s => s.unidade_id === u.ID) && (!rg || u.Regiao === rg) && (!q || (u.Escola + ' ' + u.INEP).toLowerCase().includes(q))).slice(0, 80);
+    $('#rPick').innerHTML = l.map(u => `<div data-u="${esc(u.ID)}"><b>${esc(u.Escola)}</b> <span class="mut">${esc(u.Condicao === 'Anexo' ? 'Anexo · ' : '')}${esc(u.Regiao)} · ${esc(u.Bairro)}</span></div>`).join('') || '<div class="mut">Nenhuma unidade.</div>';
+  };
+  const desenhaOrd = () => { $('#rOrd').innerHTML = sel.length ? sel.map((s, i) => `<div class="ord"><b>${i + 1}</b><span>${esc(s.nome)}</span><input data-i="${i}" data-k="material" value="${esc(s.material)}" placeholder="Material" aria-label="Material"><input data-i="${i}" data-k="volumes" value="${esc(s.volumes)}" inputmode="numeric" placeholder="Vol." aria-label="Volumes">
+    <span><button type="button" class="btn sm ghost" data-up="${i}" aria-label="Subir">↑</button><button type="button" class="btn sm ghost" data-rm="${i}" aria-label="Remover">✕</button></span></div>`).join('') : '<p class="mut sm-t">Nenhuma escola incluída ainda.</p>'; };
+  $('#rBusca').oninput = desenhaPick; $('#rReg').onchange = desenhaPick;
+  $('#rPick').onclick = e => { const u = e.target.closest('[data-u]'); if (!u) return; const x = d.unidades.find(y => y.ID === u.dataset.u); sel.push({ unidade_id: x.ID, nome: x.Escola, material: $('#rMat').value, volumes: '' }); desenhaPick(); desenhaOrd(); };
+  $('#rOrd').oninput = e => { const i = e.target.dataset.i; if (i !== undefined) sel[i][e.target.dataset.k] = e.target.value; };
+  $('#rOrd').onclick = e => { const up = e.target.dataset.up, rm = e.target.dataset.rm;
+    if (up > 0) { [sel[up - 1], sel[up]] = [sel[up], sel[up - 1]]; desenhaOrd(); } if (rm !== undefined) { sel.splice(rm, 1); desenhaOrd(); desenhaPick(); } };
+  desenhaPick(); desenhaOrd();
+  $('#fRota').onsubmit = async e => { e.preventDefault();
+    if (!sel.length) return $('#rerr').textContent = 'Inclua ao menos uma escola.';
+    try { const r = await api('criar_rota', { data: $('#rData').value, avaliacao: $('#rAv').value, motorista: $('#rMot').value, descricao: $('#rDesc').value, paradas: sel });
+      if (!r.ok) return $('#rerr').textContent = r.erro; fecharModal(); toast(`Rota ${r.rota_id} criada. O motorista já pode baixá-la.`); S.aba = 'rotas'; telaCAAR(); }
+    catch (err) { $('#rerr').textContent = 'Sem conexão com o servidor.'; } };
+}
+function formAviso(unidades, paradaId, titulo) {
+  const d = S.dados;
+  modal(`<h2>${esc(titulo || 'Aviso às escolas')}</h2><form id="fAv2">
+   ${unidades ? '' : `<label for="aAlvo">Enviar para</label><select id="aAlvo"><option value="">Todas as unidades</option>${[...new Set(d.unidades.map(u => u.Regiao).filter(Boolean))].sort().map(r => `<option value="R:${esc(r)}">Região ${esc(r)}</option>`).join('')}
+   <option value="F">Unidades da lista filtrada no painel (${new Set(paradasFiltradas().map(p => p.Unidade_ID)).size})</option></select>`}
+   <label for="aMsg">Mensagem</label><textarea id="aMsg" required placeholder="Ex.: Favor conferir o lacre das caixas e devolver o malote até sexta-feira."></textarea>
+   <p id="aerr" style="color:var(--alert)"></p><button class="btn pri" style="width:100%">Enviar aviso</button></form>`);
+  $('#fAv2').onsubmit = async e => { e.preventDefault();
+    let alvo = unidades;
+    if (!alvo) { const v = $('#aAlvo').value; alvo = !v ? 'TODAS' : v === 'F' ? [...new Set(paradasFiltradas().map(p => p.Unidade_ID))] : d.unidades.filter(u => u.Regiao === v.slice(2)).map(u => u.ID); }
+    try { const r = await api('enviar_aviso', { unidades: alvo, parada_id: paradaId || '', mensagem: $('#aMsg').value.trim() }); if (!r.ok) return $('#aerr').textContent = r.erro; fecharModal(); toast('Aviso enviado.'); telaCAAR(true); }
+    catch (err) { $('#aerr').textContent = 'Sem conexão.'; } };
+}
+function exportarCSV() {
+  const ps = paradasFiltradas(), cols = ['Data', 'Avaliacao', 'Rota_ID', 'Ordem', 'INEP', 'Escola', 'Regiao', 'Material', 'Volumes', 'Status', 'Entregue_em', 'Recebido_por', 'Funcao', 'Telefone', 'Volumes_Entregues', 'Anotacao_Motorista', 'Latitude', 'Longitude', 'Confirmacao', 'Confirmado_por', 'Confirmado_em', 'Anotacao_Escola', 'Motorista'];
+  const v = p => ({ ...p, Data: p._r.Data, Avaliacao: p._r.Avaliacao, Motorista: p._r.Motorista_Nome });
+  const csv = '﻿' + [cols.join(';'), ...ps.map(p => cols.map(c => `"${String(v(p)[c] ?? '').replace(/"/g, '""')}"`).join(';'))].join('\r\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = `entregas_caar_${hoje()}.csv`; document.body.appendChild(a); a.click(); a.remove();
+}
+
+/* =================================================================== impressão */
+function cabecalho() { const c = S.sessao.config || {}; return `<div class="cab"><b>${esc(c.ORGAO || 'Prefeitura Municipal de Caucaia')}</b><br>${esc(c.SECRETARIA || 'Secretaria Municipal de Educação')}<br>${esc(c.CELULA || 'CAAR')}</div>`; }
+async function comprovante(ids) {
+  const perf = S.sessao.usuario.perfil;
+  let html = '';
+  for (const id of ids) {
+    let p, r, ass = '', foto = '';
+    if (perf === 'MOTORISTA') { p = paradaLocal(S.dados.paradas.find(x => x.Parada_ID === id)); r = S.dados.rotas.find(x => x.Rota_ID === p.Rota_ID); ass = p._f?.assinatura || ''; foto = p._f?.foto || ''; }
+    else if (perf === 'ESCOLA') { p = S.dados.paradas.find(x => x.Parada_ID === id); r = { Avaliacao: p.Avaliacao, Data: p.Data, Motorista_Nome: p.Motorista_Nome }; }
+    else { p = S.dados.paradas.find(x => x.Parada_ID === id); r = S.dados.rotas.find(x => x.Rota_ID === p.Rota_ID); }
+    if (!p || p.Status === 'PENDENTE') continue;
+    try { if (!ass && p.Assinatura_ID) ass = (await api('arquivo', { id: p.Assinatura_ID })).dataUrl || ''; if (!foto && p.Foto_ID) foto = (await api('arquivo', { id: p.Foto_ID })).dataUrl || ''; } catch (e) {}
+    const lin = [['Escola', `${p.Escola} (INEP ${p.INEP})`], ['Avaliação', r.Avaliacao], ['Data da rota', dataBR(r.Data)], ['Motorista', r.Motorista_Nome], ['Material previsto', `${p.Material || '-'} · ${p.Volumes || '-'} volume(s)`],
+      ['Situação', STATUS[p.Status] || p.Status], ['Data e hora do registro', dataBR(p.Entregue_em)], ['Recebido por', [p.Recebido_por, p.Funcao].filter(Boolean).join(' · ') || '-'], ['Telefone', p.Telefone || '-'],
+      ['Volumes entregues', p.Volumes_Entregues || '-'], ['Localização (GPS)', p.Latitude ? `${p.Latitude}, ${p.Longitude} (±${p.Precisao_m} m)` : 'não registrada'], ['Anotações do motorista', p.Anotacao_Motorista || '-'],
+      ['Confirmação da escola', p.Confirmado_em ? `${p.Confirmacao === 'OK' ? 'Confirmado' : 'Problema informado'} por ${p.Confirmado_por} em ${dataBR(p.Confirmado_em)}` : 'pendente'], ['Anotações da escola', p.Anotacao_Escola || '-']];
+    html += `<div class="comp">${cabecalho()}<h1>${esc((S.sessao.config || {}).TITULO || 'COMPROVANTE DE ENTREGA')}</h1><p style="text-align:right;font-size:10pt">Nº ${esc(p.Parada_ID)}/${esc(String(r.Data).slice(0, 4))}</p>
+      <table><tbody>${lin.map(([a, b]) => `<tr><th style="width:34%">${esc(a)}</th><td>${esc(b)}</td></tr>`).join('')}</tbody></table>
+      <table style="margin-top:10px"><tr><th style="width:50%">Assinatura de quem recebeu</th><th>Foto do material</th></tr><tr><td style="height:45mm">${ass ? `<img src="${esc(ass)}" alt="">` : 'sem assinatura digital'}</td><td>${foto ? `<img src="${esc(foto)}" alt="">` : 'sem foto'}</td></tr></table>
+      <p class="rod">Registro eletrônico gerado pelo sistema CAAR Entregas. Identificador do envio: ${esc(p.Envio_ID || p._f?.envio_id || '-')}. Impresso em ${esc(dataBR(agoraISO()))}.</p></div>`;
+  }
+  imprimir(html || '<p>Nada para imprimir.</p>');
+}
+function folhaRota(id) {
+  const r = S.dados.rotas.find(x => x.Rota_ID === id), ps = S.dados.paradas.filter(p => p.Rota_ID === id).sort((a, b) => a.Ordem - b.Ordem);
+  const un = x => (S.dados.unidades || []).find(u => u.ID === x) || {};
+  imprimir(`<div class="comp">${cabecalho()}<h1>FOLHA DE ROTA · ${esc(r.Avaliacao)}</h1><p>Rota ${esc(r.Rota_ID)} · ${esc(dataBR(r.Data))} · Motorista: ${esc(r.Motorista_Nome)}${r.Descricao ? ' · ' + esc(r.Descricao) : ''}</p>
+   <table><thead><tr><th>#</th><th>Escola / endereço</th><th>Material</th><th>Vol.</th><th style="width:22%">Nome e função de quem recebeu</th><th style="width:9%">Hora</th><th style="width:20%">Assinatura</th></tr></thead>
+   <tbody>${ps.map(p => `<tr style="height:16mm"><td>${esc(p.Ordem)}</td><td><b>${esc(p.Escola)}</b><br><small>${esc(un(p.Unidade_ID).Endereco)} ${esc(un(p.Unidade_ID).Bairro)}</small></td><td>${esc(p.Material)}</td><td>${esc(p.Volumes)}</td><td></td><td></td><td></td></tr>`).join('')}</tbody></table>
+   <p class="rod">Use esta folha apenas como reserva. O registro oficial é o feito no aplicativo.</p></div>`);
+}
+function imprimir(html) {
+  $('#print').innerHTML = html;
+  try { window.print(); } catch (e) { toast('A impressão não está disponível nesta janela.'); }
+}
+
+/* =================================================================== eventos */
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-a]'); if (!el) return;
+  const a = el.dataset.a, id = el.dataset.id;
+  ({
+    fechar: fecharModal, sair, sync: () => { if (!online()) toast('Sem internet. Os registros continuam guardados no celular.'); sincronizar(); },
+    parada: () => abrirParada(id), form: () => formEntrega(id, el.dataset.t),
+    comp: () => comprovante([id]), folha: () => folhaRota(id),
+    compRota: () => comprovante(S.dados.paradas.filter(p => p.Rota_ID === id).sort((x, y) => x.Ordem - y.Ordem).map(p => p.Parada_ID)),
+    confirmar: () => formConfirmar(id, false), problema: () => formConfirmar(id, true), responder: () => formResponder(id),
+    aba: () => { S.aba = id; desenharCAAR(); }, detalhe: () => detalheCAAR(id), novaRota: formRota, novoAviso: () => formAviso(),
+    avisoEscola: () => { const p = S.dados.paradas.find(x => x.Parada_ID === id); formAviso([p.Unidade_ID], id, 'Aviso para ' + p.Escola); },
+    csv: exportarCSV,
+    cancelar: () => modal(`<h2>Cancelar a rota ${esc(id)}?</h2><p>As paradas deixam de aparecer para o motorista e para as escolas. Os registros já feitos continuam na planilha.</p><div class="row"><button class="btn alert" data-a="cancelarSim" data-id="${esc(id)}">Cancelar rota</button><button class="btn" data-a="fechar">Voltar</button></div>`),
+    cancelarSim: async () => { try { const r = await api('cancelar_rota', { rota_id: id }); fecharModal(); toast(r.ok ? 'Rota cancelada.' : r.erro); telaCAAR(true); } catch (err) { toast('Sem conexão.'); } }
+  })[a]?.();
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') fecharModal(); if (e.key === 'Enter' && e.target.matches('.stop')) e.target.click(); });
+document.addEventListener('change', e => { if (e.target.id === 'simOff') { S.simOff = e.target.checked; barra(); if (!S.simOff) sincronizar(); } });
+
+iniciar();
+}
+</script>
+</body>
+</html>
