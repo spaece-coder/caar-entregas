@@ -82,6 +82,10 @@ canvas.sig{width:100%;height:180px;border:2px dashed var(--line);border-radius:1
 .pick div{padding:8px 10px;border-bottom:1px solid var(--line);cursor:pointer;font-size:14px}.pick div:hover{background:var(--pri2)}
 .ord{display:grid;grid-template-columns:30px minmax(0,1fr) 90px 70px auto;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}
 .ord input{min-height:38px;padding:6px 8px;font-size:14px}
+.info{font-size:14px;line-height:1.5}.info a{color:var(--pri);font-weight:600}
+.lk{display:inline-flex;align-items:center;gap:4px;font-size:14px;font-weight:600;color:var(--pri);text-decoration:none;padding:6px 0;margin-right:14px}
+.tag{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:6px;background:var(--pri2);color:var(--pri)}
+.hb{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,2fr) auto;gap:8px;align-items:center;font-size:14px;padding:5px 0;border-bottom:1px solid var(--line)}
 .aviso{border-left:4px solid var(--pri);padding:10px 12px;background:var(--pri2);border-radius:8px;margin-bottom:10px}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut);font-size:12px}.stack td:empty{display:none}
 .ord{grid-template-columns:26px minmax(0,1fr) 70px 56px auto}}
@@ -108,6 +112,12 @@ const hoje = () => agoraISO().slice(0, 10);
 const dataBR = s => { if (!s) return ''; const [d, h] = String(s).split('T'); const p = d.split('-'); return (p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : d) + (h ? ' ' + h.slice(0, 5) : ''); };
 const STATUS = { PENDENTE:'Aguardando entrega', ENTREGUE:'Entregue · falta a escola confirmar', CONFIRMADA:'Recebimento confirmado', DIVERGENCIA:'Problema informado', NAO_ENTREGUE:'Não entregue', LOCAL:'Salva no celular · falta enviar', ERRO:'Erro ao enviar' };
 const chip = s => `<span class="chip s-${esc(s)}">${esc(STATUS[s] || s)}</span>`;
+const EQUIPE = p => p === 'CAAR' || p === 'GERENTE';
+const gerente = () => S.sessao?.usuario.perfil === 'GERENTE';
+const rotuloAv = r => (r?.Avaliacao || '') + (r?.Versao ? ' · ' + r.Versao : '');
+const hora = s => String(s || '').slice(11, 16);
+const telLink = c => { const t = String(c || ''); let d = t.replace(/\D/g, ''); if (d.length < 8) return esc(t); if (d.length <= 9) d = '85' + d; return `<a href="tel:+55${d}" data-a="link">${esc(t)}</a>`; };
+const mapaUrl = u => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent([u.Endereco, u.Bairro, 'Caucaia - CE'].filter(Boolean).join(', '));
 const FUNCOES = ['Diretor(a)','Coordenador(a)','Secretário(a) escolar','Professor(a)','Porteiro(a)','Vigia','Auxiliar administrativo','Outro'];
 
 /* ---------- armazenamento no aparelho (IndexedDB) ---------- */
@@ -126,7 +136,7 @@ const idb = {
 };
 
 /* ---------- estado ---------- */
-const S = { sessao: null, simOff: false, dados: null, aba: 'entregas', rotaSel: null, filtro: { av: '', data: '', reg: '', st: '', q: '' }, fila: [] };
+const S = { sessao: null, simOff: false, dados: null, aba: 'entregas', rotaSel: null, filtro: { av: '', ver: '', data: '', reg: '', st: '', q: '' }, saidas: [], fila: [] };
 const online = () => DEMO ? !S.simOff : navigator.onLine;
 
 function toast(msg, ms = 3200) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), ms); }
@@ -161,7 +171,7 @@ async function sair() { S.sessao = null; S.dados = null; try { await idb.del('kv
 
 function render() {
   const u = S.sessao?.usuario;
-  const demo = DEMO ? `<div class="demo">Modo demonstração: os dados ficam só neste aparelho. Logins de teste: <b>caar</b>, <b>mot01</b> ou o INEP <b>23061944</b>, todos com a senha <b>1234</b>.
+  const demo = DEMO ? `<div class="demo">Modo demonstração: os dados ficam só neste aparelho. Logins de teste: <b>debora</b> (gerente), <b>caar</b>, <b>mot01</b> ou o INEP <b>23061944</b>, todos com a senha <b>1234</b>.
     <label><input type="checkbox" id="simOff" ${S.simOff ? 'checked' : ''}> Simular sem internet</label></div>` : '';
   $('#app').innerHTML = `<header class="top"><div class="t">CAAR Entregas<small>${u ? esc(u.nome) : 'SME Caucaia · Célula de Avaliação'}</small></div>
     <span class="net" id="net"></span>${u ? `<button class="btn sm" data-a="sair">Sair</button>` : ''}</header>${demo}<main id="main"></main>`;
@@ -169,6 +179,7 @@ function render() {
   if (!u) return telaLogin();
   if (u.perfil === 'MOTORISTA') return telaMotorista();
   if (u.perfil === 'ESCOLA') return telaEscola();
+  if (!EQUIPE(u.perfil)) { $('#main').innerHTML = `<div class="empty">Perfil sem tela definida.</div>`; return; }
   return telaCAAR();
 }
 function barra() {
@@ -199,7 +210,7 @@ function telaLogin() {
 
 /* =================================================================== MOTORISTA */
 async function telaMotorista() {
-  S.fila = await idb.all('fila'); barra();
+  S.fila = await idb.all('fila'); S.saidas = (await idb.get('kv', 'saidas')) || []; barra();
   const chave = 'mot_' + S.sessao.usuario.login;
   try { const r = await api('dados_motorista'); if (r.ok) { S.dados = r; await idb.put('kv', r, chave); } }
   catch (e) { S.dados = await idb.get('kv', chave); }
@@ -219,28 +230,41 @@ function desenharMotorista() {
   const rota = rotas.find(r => r.Rota_ID === S.rotaSel);
   const erros = S.fila.filter(f => f.erro);
   let html = `<div class="row" style="margin-bottom:12px"><div class="grow"><label for="selRota" style="margin-top:0">Rota</label>
-    <select id="selRota">${rotas.map(r => `<option value="${esc(r.Rota_ID)}" ${r.Rota_ID === S.rotaSel ? 'selected' : ''}>${esc(dataBR(r.Data))} · ${esc(r.Avaliacao)}${r.Data === h ? ' (hoje)' : ''}</option>`).join('')}</select></div>
+    <select id="selRota">${rotas.map(r => `<option value="${esc(r.Rota_ID)}" ${r.Rota_ID === S.rotaSel ? 'selected' : ''}>${esc(dataBR(r.Data))} · ${esc(rotuloAv(r))}${r.Data === h ? ' (hoje)' : ''}</option>`).join('')}</select></div>
     <button class="btn" data-a="sync" style="align-self:flex-end">Enviar agora</button></div>`;
   if (erros.length) html += `<div class="card" style="border-color:var(--alert)"><b>${erros.length} registro(s) não foram aceitos pelo servidor.</b> Abra a parada marcada em vermelho para corrigir.</div>`;
   if (!rota) { $('#main').innerHTML = html + `<div class="empty">Nenhuma rota atribuída a você.</div>`; ligarMotorista(); return; }
   const ps = d.paradas.filter(p => p.Rota_ID === rota.Rota_ID).sort((a, b) => a.Ordem - b.Ordem).map(paradaLocal);
   const feitas = ps.filter(p => p.Status !== 'PENDENTE').length;
-  html += `<div class="card"><h2>${esc(rota.Avaliacao)} · ${esc(dataBR(rota.Data))}</h2>${rota.Descricao ? `<p class="mut">${esc(rota.Descricao)}</p>` : ''}
-    <div class="row"><div class="grow"><div class="bar"><i style="width:${ps.length ? feitas / ps.length * 100 : 0}%;background:var(--ok)"></i></div></div><b>${feitas} de ${ps.length}</b></div>
+  const saidaLocal = (S.saidas || []).find(x => x.rota_id === rota.Rota_ID);
+  const saida = rota.Saida_em ? `<p class="sm-t" style="margin:10px 0 0">🚚 Saída registrada às <b>${esc(hora(rota.Saida_em))}</b> de ${esc(dataBR(rota.Saida_em).slice(0, 10))}. As escolas com e-mail cadastrado foram avisadas.</p>`
+    : saidaLocal ? `<p class="sm-t" style="margin:10px 0 0"><span class="chip s-LOCAL">Saída salva no celular · falta enviar</span> O aviso às escolas sai quando houver internet.</p>`
+    : `<div class="row" style="margin-top:10px"><button class="btn pri grow" data-a="saida" data-id="${esc(rota.Rota_ID)}">Saí para entregar (avisar as escolas)</button></div>`;
+  html += `<div class="card"><h2>${esc(rotuloAv(rota))} · ${esc(dataBR(rota.Data))}</h2>${rota.Descricao ? `<p class="mut">${esc(rota.Descricao)}</p>` : ''}
+    <div class="row"><div class="grow"><div class="bar"><i style="width:${ps.length ? feitas / ps.length * 100 : 0}%;background:var(--ok)"></i></div></div><b>${feitas} de ${ps.length}</b></div>${saida}
     <div class="row" style="margin-top:10px"><button class="btn sm" data-a="folha" data-id="${esc(rota.Rota_ID)}">Imprimir folha da rota (reserva em papel)</button></div></div>
     <div class="card" style="padding:0">${ps.map(p => `<div class="stop ${p.Status !== 'PENDENTE' ? 'done' : ''}" data-a="parada" data-id="${esc(p.Parada_ID)}" role="button" tabindex="0">
       <div class="n">${p.Status !== 'PENDENTE' ? '✓' : esc(p.Ordem)}</div><div class="b"><b>${esc(p.Escola)}</b>
-      <div class="mut sm-t">${esc(unidade(p.Unidade_ID).Endereco)}${unidade(p.Unidade_ID).Bairro ? ' · ' + esc(unidade(p.Unidade_ID).Bairro) : ''}</div>
+      ${infoUnidade(unidade(p.Unidade_ID), true)}
       <div class="sm-t">${esc(p.Material || '')}${p.Volumes ? ` · ${esc(p.Volumes)} volume(s)` : ''}</div>
       <div style="margin-top:4px">${chip(p.Status)} ${p.Recebido_por ? `<span class="sm-t mut">${esc(p.Recebido_por)} · ${esc(dataBR(p.Entregue_em))}</span>` : ''}</div></div></div>`).join('')}</div>`;
   $('#main').innerHTML = html; ligarMotorista();
 }
 function ligarMotorista() { const s = $('#selRota'); if (s) s.onchange = () => { S.rotaSel = s.value; desenharMotorista(); }; }
+function infoUnidade(u, curto) {
+  if (!u || !u.ID) return '';
+  const cond = u.Condicao === 'Anexo' ? `<span class="tag">Anexo${u.Escola_Sede ? ' da ' + esc(u.Escola_Sede) : ''}</span> ` : '';
+  const end = [u.Endereco, u.Bairro].filter(Boolean).map(esc).join(' · ');
+  return `<div class="info mut">${cond}${esc(u.Regiao || '')}${end ? ' · ' + end : ''}</div>
+    <div class="info">${u.Contato ? '📞 ' + telLink(u.Contato) : '<span class="mut">sem telefone cadastrado</span>'}${curto ? '' : (u.Email ? ` · ✉️ <a href="mailto:${esc(u.Email)}" data-a="link">${esc(u.Email)}</a>` : '')}</div>`;
+}
 function unidade(id) { return (S.dados?.unidades || []).find(u => u.ID === id) || {}; }
 
 function abrirParada(id) {
   const p = paradaLocal(S.dados.paradas.find(x => x.Parada_ID === id)); const u = unidade(p.Unidade_ID);
-  const info = `<h2>${esc(p.Escola)}</h2><p class="mut sm-t">INEP ${esc(p.INEP)} · ${esc(u.Regiao)}<br>${esc(u.Endereco)} ${u.Bairro ? '· ' + esc(u.Bairro) : ''}${u.Contato ? `<br>Telefone da escola: ${esc(u.Contato)}` : ''}</p>
+  const tel = String(u.Contato || '').replace(/\D/g, '');
+  const info = `<h2>${esc(p.Escola)}</h2><p class="mut sm-t" style="margin:0">INEP ${esc(p.INEP)} · ${esc(u.Condicao || 'Escola')}</p>${infoUnidade(u)}
+    <div>${tel.length >= 8 ? `<a class="lk" href="tel:+55${tel.length <= 9 ? '85' + tel : tel}">📞 Ligar para a escola</a>` : ''}${u.Endereco ? `<a class="lk" href="${esc(mapaUrl(u))}" target="_blank" rel="noopener">📍 Abrir no mapa</a>` : ''}</div>
     <p><b>Material:</b> ${esc(p.Material || '-')} · <b>Volumes:</b> ${esc(p.Volumes || '-')}</p>`;
   if (p.Status === 'PENDENTE' || p.Status === 'ERRO') {
     modal(info + (p._f?.erro ? `<p style="color:var(--alert)"><b>Servidor recusou:</b> ${esc(p._f.erro)}</p>` : '') +
@@ -331,9 +355,16 @@ let sincronizando = false;
 async function sincronizar() {
   if (sincronizando || !S.sessao || !online()) return;
   const pend = (await idb.all('fila')).filter(f => !f.erro);
-  if (!pend.length) return;
+  let saidas = []; try { saidas = (await idb.get('kv', 'saidas')) || []; } catch (e) {}
+  if (!pend.length && !saidas.length) return;
   sincronizando = true;
   try {
+    for (const sd of saidas) {
+      const r = await api('iniciar_rota', sd);
+      if (r.ok || !r.sessao) { saidas = saidas.filter(x => x !== sd); await idb.put('kv', saidas, 'saidas'); }
+      if (r.ok && S.dados) { const ro = S.dados.rotas.find(x => x.Rota_ID === sd.rota_id); if (ro) ro.Saida_em = r.saida_em; }
+    }
+    S.saidas = saidas;
     for (let i = 0; i < pend.length; i += 3) {
       const lote = pend.slice(i, i + 3);
       const r = await api('registrar_entregas', { itens: lote });
@@ -371,8 +402,9 @@ function desenharEscola() {
     ${avisos.length ? `<h2>Avisos da CAAR</h2>` + avisos.map(a => `<div class="aviso"><div class="sm-t mut">${esc(dataBR(a.Data))} · ${esc(a.Autor)}</div><div>${esc(a.Mensagem)}</div>
       ${a.Resposta ? `<div class="sm-t" style="margin-top:6px"><b>Resposta da escola:</b> ${esc(a.Resposta)}</div>` : `<button class="btn sm" style="margin-top:8px" data-a="responder" data-id="${esc(a.Aviso_ID)}">Responder</button>`}</div>`).join('') : ''}
     <h2 style="margin-top:18px">Entregas para esta unidade</h2>
-    ${ps.length ? ps.map(p => `<div class="card"><div class="row"><div class="grow"><b>${esc(p.Avaliacao)}</b> · ${esc(dataBR(p.Data))}<div class="sm-t mut">${esc(p.Material || '')}${p.Volumes ? ` · ${esc(p.Volumes)} volume(s) previsto(s)` : ''} · Motorista: ${esc(p.Motorista_Nome)}</div></div>${chip(p.Status)}</div>
-      ${p.Entregue_em && p.Status !== 'PENDENTE' ? `<p class="sm-t">${p.Status === 'NAO_ENTREGUE' ? 'Tentativa em' : 'Entregue em'} <b>${esc(dataBR(p.Entregue_em))}</b>${p.Recebido_por ? ` · recebido por <b>${esc(p.Recebido_por)}</b> ${p.Funcao ? '(' + esc(p.Funcao) + ')' : ''}` : ''}${p.Volumes_Entregues ? ` · ${esc(p.Volumes_Entregues)} volume(s)` : ''}</p>` : ''}
+    ${ps.length ? ps.map(p => `<div class="card"><div class="row"><div class="grow"><b>${esc(rotuloAv(p))}</b> · ${esc(dataBR(p.Data))}<div class="sm-t mut">${esc(p.Material || '')}${p.Volumes ? ` · ${esc(p.Volumes)} volume(s) previsto(s)` : ''} · ${p.Tipo === 'RETIRADA' ? 'Retirada no setor CAAR' : 'Motorista: ' + esc(p.Motorista_Nome)}</div></div>${chip(p.Status)}</div>
+      ${p.Status === 'PENDENTE' && p.Saida_em ? `<p class="sm-t">🚚 <b>O motorista saiu da CAAR às ${esc(hora(p.Saida_em))}</b> (${esc(dataBR(p.Saida_em).slice(0, 10))}) e está a caminho.</p>` : ''}
+      ${p.Entregue_em && p.Status !== 'PENDENTE' ? `<p class="sm-t">${p.Status === 'NAO_ENTREGUE' ? 'Tentativa em' : p.Modo === 'RETIRADA' ? 'Retirado na CAAR em' : 'Entregue em'} <b>${esc(dataBR(p.Entregue_em))}</b>${p.Recebido_por ? ` · recebido por <b>${esc(p.Recebido_por)}</b> ${p.Funcao ? '(' + esc(p.Funcao) + ')' : ''}` : ''}${p.Volumes_Entregues ? ` · ${esc(p.Volumes_Entregues)} volume(s)` : ''}</p>` : ''}
       ${p.Anotacao_Motorista ? `<p class="sm-t"><b>Anotação do motorista:</b> ${esc(p.Anotacao_Motorista)}</p>` : ''}
       ${p.Confirmado_em ? `<p class="sm-t"><b>${p.Confirmacao === 'OK' ? 'Confirmado' : 'Problema informado'}</b> por ${esc(p.Confirmado_por)} em ${esc(dataBR(p.Confirmado_em))}${p.Anotacao_Escola ? `: ${esc(p.Anotacao_Escola)}` : ''}</p>` : ''}
       <div class="row">${['PENDENTE', 'ENTREGUE', 'NAO_ENTREGUE'].includes(p.Status) ? `<button class="btn pri sm" data-a="confirmar" data-id="${esc(p.Parada_ID)}">Confirmar recebimento</button><button class="btn sm" data-a="problema" data-id="${esc(p.Parada_ID)}">Informar problema</button>` : ''}
@@ -404,63 +436,73 @@ async function telaCAAR(silencioso) {
   try { const r = await api('painel'); if (!r.ok) throw new Error(r.erro); S.dados = r; }
   catch (e) { if (!S.dados) { $('#main').innerHTML = `<div class="empty">Sem conexão com o servidor.</div>`; return; } }
   desenharCAAR();
-  clearTimeout(S.tRef); S.tRef = setTimeout(() => { if (S.sessao?.usuario.perfil === 'CAAR' && !$('#modal')) telaCAAR(true); }, 60000);
+  clearTimeout(S.tRef); S.tRef = setTimeout(() => { if (EQUIPE(S.sessao?.usuario.perfil) && !$('#modal') && S.aba !== 'usuarios') telaCAAR(true); }, 60000);
 }
 function paradasFiltradas() {
   const d = S.dados, f = S.filtro, rot = Object.fromEntries(d.rotas.map(r => [r.Rota_ID, r]));
   return d.paradas.filter(p => rot[p.Rota_ID] && rot[p.Rota_ID].Status !== 'CANCELADA').map(p => ({ ...p, _r: rot[p.Rota_ID] }))
-    .filter(p => (!f.av || p._r.Avaliacao === f.av) && (!f.data || p._r.Data === f.data) && (!f.reg || p.Regiao === f.reg) && (!f.st || p.Status === f.st)
+    .filter(p => (!f.av || p._r.Avaliacao === f.av) && (!f.ver || (p._r.Versao || '') === f.ver) && (!f.data || p._r.Data === f.data) && (!f.reg || p.Regiao === f.reg) && (!f.st || p.Status === f.st)
       && (!f.q || (p.Escola + ' ' + p.INEP + ' ' + p.Recebido_por).toLowerCase().includes(f.q.toLowerCase())));
 }
 function desenharCAAR() {
   const d = S.dados, f = S.filtro, ps = paradasFiltradas();
   const cont = s => ps.filter(p => p.Status === s).length;
   const tot = ps.length || 1;
-  const avs = [...new Set([...d.avaliacoes, ...d.rotas.map(r => r.Avaliacao)])], datas = [...new Set(d.rotas.map(r => r.Data))].sort().reverse();
+  const avs = [...new Set([...d.avaliacoes, ...d.rotas.map(r => r.Avaliacao)])].filter(Boolean), datas = [...new Set(d.rotas.map(r => r.Data))].sort().reverse();
   const regs = [...new Set(d.unidades.map(u => u.Regiao).filter(Boolean))].sort();
-  const sel = (id, opts, v, t) => `<div><label for="${id}">${t}</label><select id="${id}"><option value="">Todas</option>${opts.map(o => `<option value="${esc(o[0] ?? o)}" ${v === (o[0] ?? o) ? 'selected' : ''}>${esc(o[1] ?? o)}</option>`).join('')}</select></div>`;
+  // cada opção vira o par [valor, texto]; antes, um texto simples era lido letra por letra
+  const par = o => Array.isArray(o) ? o : [o, o];
+  const sel = (id, opts, v, t) => `<div><label for="${id}">${t}</label><select id="${id}"><option value="">Todas</option>${opts.map(par).map(([val, txt]) => `<option value="${esc(val)}" ${v === val ? 'selected' : ''}>${esc(txt)}</option>`).join('')}</select></div>`;
+  const vers = [...new Set(d.rotas.filter(r => !f.av || r.Avaliacao === f.av).map(r => r.Versao).filter(Boolean))].sort();
   const ok = cont('CONFIRMADA'), en = cont('ENTREGUE'), dv = cont('DIVERGENCIA'), ne = cont('NAO_ENTREGUE'), pe = cont('PENDENTE');
   let html = `<div class="row" style="justify-content:space-between;margin-bottom:6px"><h1 style="margin:0">Painel de entregas</h1><span class="mut sm-t">Atualizado ${esc(dataBR(d.agora))}</span></div>
-   <div class="card"><div class="grid2">${sel('fAv', avs, f.av, 'Avaliação')}${sel('fData', datas.map(x => [x, dataBR(x)]), f.data, 'Data')}${sel('fReg', regs, f.reg, 'Região')}${sel('fSt', Object.keys(STATUS).slice(0, 5).map(k => [k, STATUS[k]]), f.st, 'Situação')}
+   <div class="card"><div class="grid2">${sel('fAv', avs, f.av, 'Avaliação')}${sel('fVer', vers, f.ver, 'Versão')}${sel('fData', datas.map(x => [x, dataBR(x)]), f.data, 'Data')}${sel('fReg', regs, f.reg, 'Região')}${sel('fSt', Object.keys(STATUS).slice(0, 5).map(k => [k, STATUS[k]]), f.st, 'Situação')}
    <div><label for="fQ">Buscar escola, INEP ou recebedor</label><input id="fQ" value="${esc(f.q)}"></div></div></div>
    <div class="kpis">${[[ps.length, 'Paradas'], [pe, 'Aguardando entrega'], [en, 'Entregues sem confirmação'], [ok, 'Confirmadas pela escola'], [dv, 'Problemas informados'], [ne, 'Não entregues']].map(([n, t]) => `<div class="kpi"><b>${n}</b><span>${t}</span></div>`).join('')}</div>
    <div class="bar" style="margin-bottom:16px" title="Progresso">${[[ok, 'var(--ok)'], [en, 'var(--blue)'], [dv, 'var(--alert)'], [ne, 'var(--warn)']].map(([n, c]) => `<i style="width:${n / tot * 100}%;background:${c}"></i>`).join('')}</div>
-   <div class="tabs" role="tablist">${[['entregas', 'Entregas'], ['rotas', 'Rotas'], ['avisos', 'Avisos às escolas']].map(([k, t]) => `<button class="btn sm" role="tab" aria-selected="${S.aba === k}" data-a="aba" data-id="${k}">${t}</button>`).join('')}
-   <span style="flex:1"></span><button class="btn sm pri" data-a="novaRota">+ Nova rota</button><button class="btn sm" data-a="novoAviso">+ Aviso</button><button class="btn sm" data-a="csv">Exportar planilha</button></div>`;
+   <div class="tabs" role="tablist">${[['entregas', 'Entregas'], ['rotas', 'Rotas'], ['avisos', 'Avisos às escolas'], ...(gerente() ? [['estatisticas', 'Estatísticas'], ['usuarios', 'Usuários e escolas']] : [])].map(([k, t]) => `<button class="btn sm" role="tab" aria-selected="${S.aba === k}" data-a="aba" data-id="${k}">${t}</button>`).join('')}
+   <span style="flex:1"></span><button class="btn sm pri" data-a="novaRota">+ Nova rota</button><button class="btn sm" data-a="retirada">+ Retirada no setor</button><button class="btn sm" data-a="novoAviso">+ Aviso</button><button class="btn sm" data-a="csv">Exportar planilha</button></div>`;
   if (S.aba === 'entregas') {
     html += ps.length ? `<div class="card scroll" style="padding:0"><table class="stack"><thead><tr><th>Data</th><th>Avaliação</th><th>Escola</th><th>Região</th><th>Situação</th><th>Recebido por</th><th>Hora</th><th>Motorista</th><th>Anotações</th></tr></thead><tbody>
-      ${ps.sort((a, b) => String(b._r.Data).localeCompare(a._r.Data) || a.Rota_ID.localeCompare(b.Rota_ID) || a.Ordem - b.Ordem).map(p => `<tr class="cl" data-a="detalhe" data-id="${esc(p.Parada_ID)}"><td>${esc(dataBR(p._r.Data))}</td><td>${esc(p._r.Avaliacao)}</td><td><b>${esc(p.Escola)}</b><div class="mut">${esc(p.INEP)}</div></td><td>${esc(p.Regiao)}</td><td>${chip(p.Status)}</td>
-      <td>${esc(p.Recebido_por)}${p.Funcao ? `<div class="mut">${esc(p.Funcao)}${p.Telefone ? ' · ' + esc(p.Telefone) : ''}</div>` : ''}</td><td>${esc(p.Entregue_em ? dataBR(p.Entregue_em).slice(11) : '')}</td><td>${esc(p._r.Motorista_Nome)}</td>
+      ${ps.sort((a, b) => String(b._r.Data).localeCompare(a._r.Data) || a.Rota_ID.localeCompare(b.Rota_ID) || a.Ordem - b.Ordem).map(p => `<tr class="cl" data-a="detalhe" data-id="${esc(p.Parada_ID)}"><td>${esc(dataBR(p._r.Data))}</td><td>${esc(rotuloAv(p._r))}</td><td><b>${esc(p.Escola)}</b><div class="mut">${esc(p.INEP)}</div></td><td>${esc(p.Regiao)}</td><td>${chip(p.Status)}${p.Modo === 'RETIRADA' ? '<div class="mut">retirada no setor</div>' : p.Status === 'PENDENTE' && p._r.Saida_em ? `<div class="mut">a caminho desde ${esc(hora(p._r.Saida_em))}</div>` : ''}</td>
+      <td>${esc(p.Recebido_por)}${p.Funcao ? `<div class="mut">${esc(p.Funcao)}${p.Telefone ? ' · ' + esc(p.Telefone) : ''}</div>` : ''}</td><td>${esc(!p.Entregue_em ? '' : String(p.Entregue_em).slice(0, 10) === p._r.Data ? dataBR(p.Entregue_em).slice(11) : dataBR(p.Entregue_em).slice(0, 5) + ' ' + dataBR(p.Entregue_em).slice(11))}</td><td>${esc(p._r.Motorista_Nome)}</td>
       <td>${esc([p.Anotacao_Motorista, p.Anotacao_Escola].filter(Boolean).join(' · '))}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty">Nenhuma entrega com esses filtros. Crie uma rota em “+ Nova rota”.</div>`;
   } else if (S.aba === 'rotas') {
     const rs = d.rotas.filter(r => (!f.av || r.Avaliacao === f.av) && (!f.data || r.Data === f.data)).sort((a, b) => String(b.Data).localeCompare(a.Data));
     html += rs.length ? rs.map(r => { const pr = d.paradas.filter(p => p.Rota_ID === r.Rota_ID), fe = pr.filter(p => p.Status !== 'PENDENTE').length;
-      return `<div class="card"><div class="row"><div class="grow"><b>${esc(r.Rota_ID)} · ${esc(r.Avaliacao)} · ${esc(dataBR(r.Data))}</b><div class="mut sm-t">${esc(r.Motorista_Nome)} · ${pr.length} parada(s)${r.Descricao ? ' · ' + esc(r.Descricao) : ''}</div></div>
+      return `<div class="card"><div class="row"><div class="grow"><b>${esc(r.Rota_ID)} · ${esc(rotuloAv(r))} · ${esc(dataBR(r.Data))}</b> ${r.Tipo === 'RETIRADA' ? '<span class="tag">Retirada no setor</span>' : ''}<div class="mut sm-t">${esc(r.Motorista_Nome)} · ${pr.length} parada(s)${r.Descricao ? ' · ' + esc(r.Descricao) : ''}</div>
+      ${r.Saida_em ? `<div class="sm-t">🚚 Saiu às ${esc(hora(r.Saida_em))} de ${esc(dataBR(r.Saida_em).slice(0, 10))}${r.Email_enviado ? ' · ' + esc(r.Email_enviado) : ''}</div>` : ''}</div>
       ${r.Status === 'CANCELADA' ? '<span class="chip s-NAO_ENTREGUE">Cancelada</span>' : `<b>${fe}/${pr.length}</b>`}</div>
       <div class="bar" style="margin:8px 0"><i style="width:${pr.length ? fe / pr.length * 100 : 0}%;background:var(--ok)"></i></div>
-      <div class="row"><button class="btn sm" data-a="folha" data-id="${esc(r.Rota_ID)}">Imprimir folha da rota</button><button class="btn sm" data-a="compRota" data-id="${esc(r.Rota_ID)}">Imprimir comprovantes</button>
+      <div class="row"><button class="btn sm" data-a="folha" data-id="${esc(r.Rota_ID)}">Imprimir folha da rota</button><button class="btn sm" data-a="compRota" data-id="${esc(r.Rota_ID)}">Imprimir comprovantes</button>${r.Status !== 'CANCELADA' ? `<button class="btn sm" data-a="avisoRota" data-id="${esc(r.Rota_ID)}">Aviso às escolas da rota</button>` : ''}
       ${r.Status !== 'CANCELADA' ? `<button class="btn sm ghost" data-a="cancelar" data-id="${esc(r.Rota_ID)}">Cancelar rota</button>` : ''}</div></div>`; }).join('') : `<div class="empty">Nenhuma rota.</div>`;
+  } else if (S.aba === 'estatisticas' && gerente()) {
+    html += estatisticas(ps);
+  } else if (S.aba === 'usuarios' && gerente()) {
+    html += `<div id="cadBox"><div class="empty">Carregando cadastros…</div></div>`;
   } else {
     const av = [...d.avisos].sort((a, b) => String(b.Data).localeCompare(a.Data));
     html += av.length ? `<div class="card scroll" style="padding:0"><table class="stack"><thead><tr><th>Data</th><th>Escola</th><th>Mensagem</th><th>Lido</th><th>Resposta</th></tr></thead><tbody>${av.map(a => `<tr><td>${esc(dataBR(a.Data))}</td><td>${esc(a.Escola)}</td><td>${esc(a.Mensagem)}</td><td>${a.Lido_em ? esc(dataBR(a.Lido_em)) : '<span class="mut">não lido</span>'}</td><td>${esc(a.Resposta)}${a.Respondido_por ? `<div class="mut">${esc(a.Respondido_por)}</div>` : ''}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty">Nenhum aviso enviado.</div>`;
   }
   $('#main').innerHTML = html;
-  [['fAv', 'av'], ['fData', 'data'], ['fReg', 'reg'], ['fSt', 'st']].forEach(([id, k]) => $('#' + id).onchange = e => { S.filtro[k] = e.target.value; desenharCAAR(); });
+  [['fAv', 'av'], ['fVer', 'ver'], ['fData', 'data'], ['fReg', 'reg'], ['fSt', 'st']].forEach(([id, k]) => $('#' + id).onchange = e => { S.filtro[k] = e.target.value; desenharCAAR(); });
+  if (S.aba === 'usuarios' && gerente()) carregarCadastros();
   $('#fQ').oninput = e => { S.filtro.q = e.target.value; clearTimeout(S.tQ); S.tQ = setTimeout(() => { desenharCAAR(); const q = $('#fQ'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }, 350); };
 }
 
+function unidadeD(id) { return (S.dados?.unidades || []).find(u => u.ID === id) || {}; }
 async function detalheCAAR(id) {
   const p = paradasFiltradas().find(x => x.Parada_ID === id) || S.dados.paradas.find(x => x.Parada_ID === id);
   const r = S.dados.rotas.find(x => x.Rota_ID === p.Rota_ID);
   modal(`<h2>${esc(p.Escola)}</h2><p>${chip(p.Status)}</p>
-   <table><tbody>${[['Avaliação / data', `${r.Avaliacao} · ${dataBR(r.Data)}`], ['Motorista', r.Motorista_Nome], ['Material', `${p.Material || '-'} · ${p.Volumes || '-'} volume(s) previsto(s)`],
+   <table><tbody>${[['Avaliação / data', `${rotuloAv(r)} · ${dataBR(r.Data)}`], ['Forma', p.Modo === 'RETIRADA' ? `Retirada no setor CAAR (registrada por ${p.Registrado_por || '-'})` : r.Tipo === 'RETIRADA' ? 'Retirada no setor CAAR' : 'Entrega pelo motorista'], ['Motorista', r.Motorista_Nome], ['Saída do motorista', r.Saida_em ? dataBR(r.Saida_em) : '-'], ['Contato da escola', [unidadeD(p.Unidade_ID).Contato, unidadeD(p.Unidade_ID).Email].filter(Boolean).join(' · ') || '-'], ['Material', `${p.Material || '-'} · ${p.Volumes || '-'} volume(s) previsto(s)`],
      ['Entrega', p.Entregue_em ? `${dataBR(p.Entregue_em)} · ${p.Volumes_Entregues || '-'} volume(s)` : '-'], ['Recebido por', [p.Recebido_por, p.Funcao, p.Telefone].filter(Boolean).join(' · ') || '-'],
      ['Localização', p.Latitude ? `${p.Latitude}, ${p.Longitude} (±${p.Precisao_m} m)` : '-'], ['Anotação do motorista', p.Anotacao_Motorista || '-'],
      ['Confirmação da escola', p.Confirmado_em ? `${p.Confirmacao === 'OK' ? 'Confirmado' : 'Problema'} · ${p.Confirmado_por} (${p.Confirmado_funcao}) · ${dataBR(p.Confirmado_em)}` : 'Ainda não confirmou'],
      ['Anotação da escola', p.Anotacao_Escola || '-'], ['Recebido no servidor', dataBR(p.Sincronizado_em) || '-']].map(([a, b]) => `<tr><th style="position:static;width:38%">${esc(a)}</th><td>${esc(b)}</td></tr>`).join('')}</tbody></table>
    ${p.Latitude ? `<p class="sm-t"><a href="https://www.google.com/maps?q=${encodeURIComponent(p.Latitude + ',' + p.Longitude)}" target="_blank" rel="noopener">Abrir localização no mapa</a></p>` : ''}
    <div id="imgs" class="grid2"></div>
-   <div class="row" style="margin-top:12px"><button class="btn pri" data-a="comp" data-id="${esc(id)}">Imprimir comprovante</button><button class="btn" data-a="avisoEscola" data-id="${esc(id)}">Enviar aviso a esta escola</button></div>`);
+   <div class="row" style="margin-top:12px">${p.Status === 'PENDENTE' || p.Status === 'NAO_ENTREGUE' ? `<button class="btn pri" data-a="retiradaParada" data-id="${esc(id)}">Registrar retirada no setor</button>` : ''}${p.Status !== 'PENDENTE' ? `<button class="btn ${p.Status === 'NAO_ENTREGUE' ? '' : 'pri'}" data-a="comp" data-id="${esc(id)}">Imprimir comprovante</button>` : ''}<button class="btn" data-a="avisoEscola" data-id="${esc(id)}">Enviar aviso a esta escola</button></div>`);
   const box = $('#imgs');
   for (const [k, t] of [['Assinatura_ID', 'Assinatura'], ['Foto_ID', 'Foto']]) {
     if (!p[k]) continue;
@@ -473,6 +515,7 @@ function formRota() {
   const m = modal(`<h2>Nova rota de entrega</h2><form id="fRota"><div class="grid2">
     <div><label for="rData">Data <span class="req">*</span></label><input id="rData" type="date" value="${hoje()}" required></div>
     <div><label for="rAv">Avaliação <span class="req">*</span></label><select id="rAv">${d.avaliacoes.map(a => `<option>${esc(a)}</option>`).join('')}</select></div>
+    <div><label for="rVer">Versão da prova</label><select id="rVer"></select></div>
     <div><label for="rMot">Motorista <span class="req">*</span></label><select id="rMot">${d.motoristas.map(x => `<option value="${esc(x.login)}">${esc(x.nome)}</option>`).join('')}</select></div>
     <div><label for="rDesc">Descrição</label><input id="rDesc" placeholder="Ex.: Rota Praia, manhã"></div>
     <div><label for="rMat">Material padrão</label><input id="rMat" placeholder="Ex.: Caixa de provas + malote"></div>
@@ -487,6 +530,7 @@ function formRota() {
   };
   const desenhaOrd = () => { $('#rOrd').innerHTML = sel.length ? sel.map((s, i) => `<div class="ord"><b>${i + 1}</b><span>${esc(s.nome)}</span><input data-i="${i}" data-k="material" value="${esc(s.material)}" placeholder="Material" aria-label="Material"><input data-i="${i}" data-k="volumes" value="${esc(s.volumes)}" inputmode="numeric" placeholder="Vol." aria-label="Volumes">
     <span><button type="button" class="btn sm ghost" data-up="${i}" aria-label="Subir">↑</button><button type="button" class="btn sm ghost" data-rm="${i}" aria-label="Remover">✕</button></span></div>`).join('') : '<p class="mut sm-t">Nenhuma escola incluída ainda.</p>'; };
+  ligarVersao('rAv', 'rVer');
   $('#rBusca').oninput = desenhaPick; $('#rReg').onchange = desenhaPick;
   $('#rPick').onclick = e => { const u = e.target.closest('[data-u]'); if (!u) return; const x = d.unidades.find(y => y.ID === u.dataset.u); sel.push({ unidade_id: x.ID, nome: x.Escola, material: $('#rMat').value, volumes: '' }); desenhaPick(); desenhaOrd(); };
   $('#rOrd').oninput = e => { const i = e.target.dataset.i; if (i !== undefined) sel[i][e.target.dataset.k] = e.target.value; };
@@ -495,28 +539,211 @@ function formRota() {
   desenhaPick(); desenhaOrd();
   $('#fRota').onsubmit = async e => { e.preventDefault();
     if (!sel.length) return $('#rerr').textContent = 'Inclua ao menos uma escola.';
-    try { const r = await api('criar_rota', { data: $('#rData').value, avaliacao: $('#rAv').value, motorista: $('#rMot').value, descricao: $('#rDesc').value, paradas: sel });
+    try { const r = await api('criar_rota', { data: $('#rData').value, avaliacao: $('#rAv').value, versao: $('#rVer').value, motorista: $('#rMot').value, descricao: $('#rDesc').value, paradas: sel });
       if (!r.ok) return $('#rerr').textContent = r.erro; fecharModal(); toast(`Rota ${r.rota_id} criada. O motorista já pode baixá-la.`); S.aba = 'rotas'; telaCAAR(); }
     catch (err) { $('#rerr').textContent = 'Sem conexão com o servidor.'; } };
 }
-function formAviso(unidades, paradaId, titulo) {
+function ligarVersao(idAv, idVer, atual) {
+  const d = S.dados, a = $('#' + idAv), v = $('#' + idVer);
+  const enche = () => { const l = (d.versoes || {})[a.value] || []; v.innerHTML = `<option value="">(sem versão)</option>` + l.map(x => `<option ${x === atual ? 'selected' : ''}>${esc(x)}</option>`).join(''); };
+  a.addEventListener('change', enche); enche();
+}
+function formAviso(unidades, paradaId, titulo, rotaId) {
   const d = S.dados;
   modal(`<h2>${esc(titulo || 'Aviso às escolas')}</h2><form id="fAv2">
    ${unidades ? '' : `<label for="aAlvo">Enviar para</label><select id="aAlvo"><option value="">Todas as unidades</option>${[...new Set(d.unidades.map(u => u.Regiao).filter(Boolean))].sort().map(r => `<option value="R:${esc(r)}">Região ${esc(r)}</option>`).join('')}
-   <option value="F">Unidades da lista filtrada no painel (${new Set(paradasFiltradas().map(p => p.Unidade_ID)).size})</option></select>`}
+   ${d.rotas.filter(r => r.Status !== 'CANCELADA' && r.Tipo !== 'RETIRADA').sort((a, b) => String(b.Data).localeCompare(a.Data)).map(r => `<option value="T:${esc(r.Rota_ID)}">Rota ${esc(r.Rota_ID)} · ${esc(dataBR(r.Data))} · ${esc(rotuloAv(r))} · ${esc(r.Motorista_Nome)}</option>`).join('')}
+   <option value="E">Uma escola específica…</option>
+   <option value="F">Unidades da lista filtrada no painel (${new Set(paradasFiltradas().map(p => p.Unidade_ID)).size})</option></select>
+   <div id="aEscBox" hidden><label for="aEsc">Escola</label><select id="aEsc">${[...d.unidades].sort((a, b) => a.Escola.localeCompare(b.Escola)).map(u => `<option value="${esc(u.ID)}">${esc(u.Escola)} (${esc(u.INEP)})</option>`).join('')}</select></div>`}
    <label for="aMsg">Mensagem</label><textarea id="aMsg" required placeholder="Ex.: Favor conferir o lacre das caixas e devolver o malote até sexta-feira."></textarea>
    <p id="aerr" style="color:var(--alert)"></p><button class="btn pri" style="width:100%">Enviar aviso</button></form>`);
+  if ($('#aAlvo')) { if (rotaId) $('#aAlvo').value = 'T:' + rotaId; $('#aAlvo').onchange = () => { $('#aEscBox').hidden = $('#aAlvo').value !== 'E'; }; }
   $('#fAv2').onsubmit = async e => { e.preventDefault();
-    let alvo = unidades;
-    if (!alvo) { const v = $('#aAlvo').value; alvo = !v ? 'TODAS' : v === 'F' ? [...new Set(paradasFiltradas().map(p => p.Unidade_ID))] : d.unidades.filter(u => u.Regiao === v.slice(2)).map(u => u.ID); }
-    try { const r = await api('enviar_aviso', { unidades: alvo, parada_id: paradaId || '', mensagem: $('#aMsg').value.trim() }); if (!r.ok) return $('#aerr').textContent = r.erro; fecharModal(); toast('Aviso enviado.'); telaCAAR(true); }
+    let alvo = unidades, rota = '';
+    if (!alvo) { const v = $('#aAlvo').value;
+      if (v.startsWith('T:')) { rota = v.slice(2); alvo = [...new Set(d.paradas.filter(p => p.Rota_ID === rota).map(p => p.Unidade_ID))]; }
+      else alvo = !v ? 'TODAS' : v === 'F' ? [...new Set(paradasFiltradas().map(p => p.Unidade_ID))] : v === 'E' ? [$('#aEsc').value] : d.unidades.filter(u => u.Regiao === v.slice(2)).map(u => u.ID); }
+    try { const r = await api('enviar_aviso', { unidades: alvo, rota_id: rota, parada_id: paradaId || '', mensagem: $('#aMsg').value.trim() }); if (!r.ok) return $('#aerr').textContent = r.erro; fecharModal(); toast(`Aviso enviado a ${r.total ?? ''} unidade(s).`); telaCAAR(true); }
     catch (err) { $('#aerr').textContent = 'Sem conexão.'; } };
 }
 function exportarCSV() {
-  const ps = paradasFiltradas(), cols = ['Data', 'Avaliacao', 'Rota_ID', 'Ordem', 'INEP', 'Escola', 'Regiao', 'Material', 'Volumes', 'Status', 'Entregue_em', 'Recebido_por', 'Funcao', 'Telefone', 'Volumes_Entregues', 'Anotacao_Motorista', 'Latitude', 'Longitude', 'Confirmacao', 'Confirmado_por', 'Confirmado_em', 'Anotacao_Escola', 'Motorista'];
-  const v = p => ({ ...p, Data: p._r.Data, Avaliacao: p._r.Avaliacao, Motorista: p._r.Motorista_Nome });
+  const ps = paradasFiltradas(), cols = ['Data', 'Avaliacao', 'Versao', 'Forma', 'Rota_ID', 'Ordem', 'INEP', 'Escola', 'Regiao', 'Material', 'Volumes', 'Status', 'Entregue_em', 'Recebido_por', 'Funcao', 'Telefone', 'Volumes_Entregues', 'Anotacao_Motorista', 'Latitude', 'Longitude', 'Confirmacao', 'Confirmado_por', 'Confirmado_em', 'Anotacao_Escola', 'Motorista'];
+  const v = p => ({ ...p, Data: p._r.Data, Avaliacao: p._r.Avaliacao, Versao: p._r.Versao || '', Forma: p.Modo === 'RETIRADA' ? 'Retirada no setor' : 'Entrega', Motorista: p._r.Motorista_Nome });
   const csv = '﻿' + [cols.join(';'), ...ps.map(p => cols.map(c => `"${String(v(p)[c] ?? '').replace(/"/g, '""')}"`).join(';'))].join('\r\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = `entregas_caar_${hoje()}.csv`; document.body.appendChild(a); a.click(); a.remove();
+}
+
+/* =================================================================== saída do motorista */
+async function registrarSaida(rotaId) {
+  const item = { rota_id: rotaId, momento: agoraISO() };
+  try {
+    const r = await api('iniciar_rota', item);
+    if (!r.ok) return toast(r.erro);
+    const ro = S.dados.rotas.find(x => x.Rota_ID === rotaId); if (ro) ro.Saida_em = r.saida_em;
+    await idb.put('kv', S.dados, 'mot_' + S.sessao.usuario.login);
+    toast(r.ja ? 'A saída desta rota já estava registrada.' : `Saída registrada. ${r.emails} escola(s) avisada(s) por e-mail.`);
+  } catch (e) {
+    if (e.message !== 'OFFLINE') return toast(e.message);
+    const l = (await idb.get('kv', 'saidas')) || [];
+    if (!l.find(x => x.rota_id === rotaId)) l.push(item);
+    await idb.put('kv', l, 'saidas'); S.saidas = l;
+    toast('Sem internet: a saída ficou salva e o aviso às escolas sai quando houver sinal.');
+  }
+  desenharMotorista();
+}
+
+/* =================================================================== retirada no setor CAAR */
+function padAssinatura(cv) {
+  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  cv.width = r.width * dpr; cv.height = r.height * dpr;
+  const c = cv.getContext('2d'); c.scale(dpr, dpr); c.fillStyle = '#fff'; c.fillRect(0, 0, r.width, r.height);
+  c.lineWidth = 2.4; c.lineCap = 'round'; c.lineJoin = 'round'; c.strokeStyle = '#0b1b3a';
+  let des = false, vazia = true;
+  const pt = e => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+  cv.onpointerdown = e => { des = true; cv.setPointerCapture(e.pointerId); c.beginPath(); c.moveTo(...pt(e)); };
+  cv.onpointermove = e => { if (!des) return; c.lineTo(...pt(e)); c.stroke(); vazia = false; };
+  cv.onpointerup = cv.onpointercancel = () => { des = false; };
+  return { vazia: () => vazia, limpar: () => { c.fillStyle = '#fff'; c.fillRect(0, 0, r.width, r.height); vazia = true; }, dataUrl: () => reduzirAssinatura(cv) };
+}
+function formRetirada(paradaId) {
+  const d = S.dados, cfg = S.sessao.config || {};
+  const p = paradaId ? d.paradas.find(x => x.Parada_ID === paradaId) : null;
+  const r = p ? d.rotas.find(x => x.Rota_ID === p.Rota_ID) : null;
+  const unids = [...d.unidades].sort((a, b) => a.Escola.localeCompare(b.Escola));
+  modal(`<h2>Retirada no setor CAAR</h2><p class="mut sm-t">Use quando o gestor busca as provas pessoalmente na CAAR. A escola ainda poderá confirmar o recebimento no app.</p>
+   ${p ? `<div class="aviso"><b>${esc(p.Escola)}</b><br>${esc(rotuloAv(r))} · ${esc(dataBR(r.Data))} · estava na rota ${esc(r.Rota_ID)} (${esc(r.Motorista_Nome)}). A parada sai da lista do motorista como já entregue.</div>` : ''}
+   <form id="fRet"><div class="grid2">${p ? '' : `
+    <div><label for="tData">Data <span class="req">*</span></label><input id="tData" type="date" value="${hoje()}" required></div>
+    <div><label for="tAv">Avaliação <span class="req">*</span></label><select id="tAv">${d.avaliacoes.map(a => `<option>${esc(a)}</option>`).join('')}</select></div>
+    <div><label for="tVer">Versão da prova</label><select id="tVer"></select></div>
+    <div><label for="tEsc">Escola <span class="req">*</span></label><input id="tBusca" placeholder="Digite nome ou INEP para filtrar" style="margin-bottom:6px"><select id="tEsc">${unids.map(u => `<option value="${esc(u.ID)}">${esc(u.Escola)} (${esc(u.INEP)})</option>`).join('')}</select></div>
+    <div><label for="tMat">Material</label><input id="tMat" placeholder="Ex.: Caixa de provas"></div>`}
+    <div><label for="tNome">Nome de quem retirou <span class="req">*</span></label><input id="tNome" required></div>
+    <div><label for="tFun">Função</label><select id="tFun">${FUNCOES.map(f => `<option>${f}</option>`).join('')}<option>Superintendente</option></select></div>
+    <div><label for="tTel">Telefone</label><input id="tTel" type="tel" inputmode="tel" placeholder="(85) 9...."></div>
+    <div><label for="tVol">Volumes retirados</label><input id="tVol" inputmode="numeric" value="${esc(p?.Volumes || '')}"></div></div>
+    <label for="tAnot">Anotações</label><textarea id="tAnot" placeholder="Ex.: conferido na presença do gestor, lacres intactos."></textarea>
+    <label for="tFoto">Foto (opcional)</label><input id="tFoto" type="file" accept="image/*" capture="environment"><img id="tPrev" class="thumb" alt="" hidden>
+    <label>Assinatura de quem retirou${cfg.EXIGIR_ASSINATURA === 'NAO' ? '' : ' <span class="req">*</span>'}</label><canvas class="sig" id="tSig"></canvas>
+    <button type="button" class="btn sm ghost" id="tLimpa">Limpar assinatura</button>
+    <p id="terr" style="color:var(--alert)"></p><button class="btn pri" style="width:100%">Registrar retirada</button></form>`);
+  if (!p) {
+    ligarVersao('tAv', 'tVer');
+    $('#tBusca').oninput = () => { const q = $('#tBusca').value.toLowerCase(); const l = unids.filter(u => (u.Escola + ' ' + u.INEP).toLowerCase().includes(q));
+      $('#tEsc').innerHTML = l.map(u => `<option value="${esc(u.ID)}">${esc(u.Escola)} (${esc(u.INEP)})</option>`).join(''); };
+  }
+  let foto = '';
+  $('#tFoto').onchange = async e => { const f = e.target.files[0]; if (!f) return; foto = await comprimir(f); const im = $('#tPrev'); im.src = foto; im.hidden = false; };
+  const pad = padAssinatura($('#tSig')); $('#tLimpa').onclick = pad.limpar;
+  $('#fRet').onsubmit = async e => {
+    e.preventDefault(); $('#terr').textContent = '';
+    const it = { envio_id: uuid(), situacao: 'ENTREGUE', modo: 'RETIRADA', momento: agoraISO(), recebido_por: $('#tNome').value.trim(), funcao: $('#tFun').value,
+      telefone: $('#tTel').value.trim(), volumes: $('#tVol').value.trim(), anotacao: $('#tAnot').value.trim(), foto };
+    if (!it.recebido_por) return $('#terr').textContent = 'Informe quem retirou.';
+    if (cfg.EXIGIR_ASSINATURA !== 'NAO' && pad.vazia()) return $('#terr').textContent = 'Peça a assinatura de quem retirou.';
+    if (!pad.vazia()) it.assinatura = pad.dataUrl();
+    try {
+      let r;
+      if (p) { it.parada_id = p.Parada_ID; r = await api('registrar_entregas', { itens: [it] }); if (r.ok && !r.resultados[0].ok) r = { ok: false, erro: r.resultados[0].erro }; }
+      else { if (!$('#tEsc').value) return $('#terr').textContent = 'Escolha a escola.';
+        r = await api('registrar_retirada', { data: $('#tData').value, avaliacao: $('#tAv').value, versao: $('#tVer').value, unidade_id: $('#tEsc').value, material: $('#tMat').value, volumes: it.volumes, item: it }); }
+      if (!r.ok) return $('#terr').textContent = r.erro;
+      fecharModal(); toast('Retirada registrada.'); telaCAAR(true);
+    } catch (err) { $('#terr').textContent = 'Sem conexão com o servidor.'; }
+  };
+}
+
+/* =================================================================== estatísticas (gerente) */
+function estatisticas(ps) {
+  const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
+  const feito = p => p.Status !== 'PENDENTE';
+  const grupo = (chave) => { const m = new Map(); ps.forEach(p => { const k = chave(p) || '(sem informação)'; if (!m.has(k)) m.set(k, []); m.get(k).push(p); }); return [...m.entries()].sort((a, b) => b[1].length - a[1].length); };
+  const barra = l => { const n = l.length || 1, c = s => l.filter(p => p.Status === s).length;
+    return `<div class="bar">${[['CONFIRMADA', 'var(--ok)'], ['ENTREGUE', 'var(--blue)'], ['DIVERGENCIA', 'var(--alert)'], ['NAO_ENTREGUE', 'var(--warn)']].map(([s, cor]) => `<i style="width:${c(s) / n * 100}%;background:${cor}" title="${STATUS[s]}: ${c(s)}"></i>`).join('')}</div>`; };
+  const tabela = (titulo, g) => `<div class="card"><h3>${titulo}</h3>${g.map(([k, l]) => `<div class="hb"><span>${esc(k)}</span>${barra(l)}<span class="sm-t"><b>${l.filter(feito).length}/${l.length}</b> · ${pct(l.filter(p => p.Status === 'CONFIRMADA').length, l.length)}% conf.</span></div>`).join('') || '<p class="mut">Sem dados.</p>'}</div>`;
+  const horas = ps.filter(p => p.Confirmado_em && p.Entregue_em).map(p => (new Date(p.Confirmado_em) - new Date(p.Entregue_em)) / 36e5).filter(h => h >= 0);
+  const media = horas.length ? (horas.reduce((a, b) => a + b, 0) / horas.length) : null;
+  const ret = ps.filter(p => p.Modo === 'RETIRADA' || p._r.Tipo === 'RETIRADA').length;
+  const semConf = ps.filter(p => p.Status === 'ENTREGUE' && p.Entregue_em && (Date.now() - new Date(p.Entregue_em)) > 2 * 864e5);
+  const probl = ps.filter(p => p.Status === 'DIVERGENCIA' || p.Status === 'NAO_ENTREGUE');
+  const lista = (titulo, l, txt) => `<div class="card"><h3>${titulo} (${l.length})</h3>${l.length ? `<div class="scroll"><table class="stack"><tbody>${l.map(p => `<tr class="cl" data-a="detalhe" data-id="${esc(p.Parada_ID)}"><td data-l="Escola"><b>${esc(p.Escola)}</b></td><td data-l="Avaliação">${esc(rotuloAv(p._r))}</td><td data-l="Situação">${chip(p.Status)}</td><td data-l="Detalhe">${esc(txt(p))}</td></tr>`).join('')}</tbody></table></div>` : '<p class="mut">Nenhuma.</p>'}</div>`;
+  return `<p class="mut sm-t">Os números seguem os filtros escolhidos acima. Barra: verde = confirmada, azul = entregue sem confirmação, vermelho = problema, amarelo = não entregue.</p>
+    <div class="kpis">${[[pct(ps.filter(feito).length, ps.length) + '%', 'Paradas concluídas'], [pct(ps.filter(p => p.Status === 'CONFIRMADA').length, ps.length) + '%', 'Confirmadas pela escola'],
+      [media === null ? '-' : media < 1 ? Math.round(media * 60) + ' min' : media.toFixed(1).replace('.', ',') + ' h', 'Tempo médio até a confirmação'], [ret, 'Retiradas no setor'],
+      [new Set(ps.map(p => p.Unidade_ID)).size, 'Unidades atendidas'], [S.dados.rotas.filter(r => r.Status !== 'CANCELADA' && r.Tipo !== 'RETIRADA').length, 'Rotas ativas']].map(([n, t]) => `<div class="kpi"><b>${n}</b><span>${t}</span></div>`).join('')}</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:0 14px;align-items:start">
+      ${tabela('Por avaliação e versão', grupo(p => rotuloAv(p._r)))}
+      ${tabela('Por região', grupo(p => p.Regiao))}
+      ${tabela('Por motorista', grupo(p => p.Modo === 'RETIRADA' || p._r.Tipo === 'RETIRADA' ? 'Retirada no setor' : p._r.Motorista_Nome))}
+      ${tabela('Por data', grupo(p => dataBR(p._r.Data)))}</div>
+    ${lista('Problemas e não entregues', probl, p => p.Anotacao_Escola || p.Anotacao_Motorista || '')}
+    ${lista('Entregues há mais de 2 dias sem confirmação', semConf, p => 'Entregue em ' + dataBR(p.Entregue_em) + (p.Recebido_por ? ' a ' + p.Recebido_por : ''))}`;
+}
+
+/* =================================================================== usuários e escolas (gerente) */
+async function carregarCadastros(forcar) {
+  const box = $('#cadBox'); if (!box) return;
+  if (!S.cad || forcar) {
+    try { const r = await api('cadastros'); if (!r.ok) { box.innerHTML = `<div class="empty">${esc(r.erro)}</div>`; return; } S.cad = r; }
+    catch (e) { box.innerHTML = `<div class="empty">Sem conexão com o servidor.</div>`; return; }
+  }
+  desenharCadastros();
+}
+function desenharCadastros() {
+  const box = $('#cadBox'); if (!box || !S.cad) return;
+  const q = (S.cadQ || '').toLowerCase();
+  const PER = { CAAR: 'Equipe CAAR', GERENTE: 'Gerente', MOTORISTA: 'Motorista' };
+  const us = [...S.cad.usuarios].sort((a, b) => (a.Perfil + a.Nome).localeCompare(b.Perfil + b.Nome));
+  const un = S.cad.unidades.filter(u => !q || (u.Escola + ' ' + u.INEP + ' ' + u.Regiao + ' ' + u.Email).toLowerCase().includes(q)).sort((a, b) => a.Escola.localeCompare(b.Escola));
+  box.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Usuários do sistema</h2><button class="btn sm pri" data-a="novoUsuario">+ Novo usuário</button></div>
+    <p class="mut sm-t">As senhas não aparecem aqui. Para trocar a senha de alguém, edite o usuário e defina uma nova. Desativar bloqueia o acesso na hora.</p>
+    <div class="scroll"><table class="stack"><thead><tr><th>Nome</th><th>Login</th><th>Perfil</th><th>Telefone</th><th>Situação</th><th></th></tr></thead><tbody>
+    ${us.map(u => `<tr><td data-l="Nome"><b>${esc(u.Nome)}</b></td><td data-l="Login">${esc(u.Login)}</td><td data-l="Perfil">${esc(PER[u.Perfil] || u.Perfil)}</td><td data-l="Telefone">${esc(u.Telefone)}</td>
+      <td data-l="Situação">${u.Ativo === 'SIM' ? 'Ativo' : '<span style="color:var(--alert)">Desativado</span>'}</td><td><button class="btn sm" data-a="editUsuario" data-id="${esc(u.Login)}">Editar</button></td></tr>`).join('')}</tbody></table></div></div>
+    <div class="card"><h2>Escolas: contato e e-mail</h2><p class="mut sm-t">O e-mail é usado para avisar a escola quando o motorista sai. ${S.cad.unidades.filter(u => !u.Email).length} de ${S.cad.unidades.length} unidades estão sem e-mail; ${S.cad.unidades.filter(u => !u.Contato).length} sem telefone.</p>
+    <label for="cadQ">Buscar escola, INEP, região ou e-mail</label><input id="cadQ" value="${esc(S.cadQ || '')}">
+    <div class="scroll" style="margin-top:10px"><table class="stack"><thead><tr><th>Escola</th><th>Região</th><th>Telefone</th><th>E-mail</th><th>Situação</th><th></th></tr></thead><tbody>
+    ${un.slice(0, 250).map(u => `<tr><td data-l="Escola"><b>${esc(u.Escola)}</b><div class="mut">${esc(u.INEP)}${u.Condicao === 'Anexo' ? ' · Anexo' : ''}</div></td><td data-l="Região">${esc(u.Regiao)}</td><td data-l="Telefone">${esc(u.Contato) || '<span class="mut">-</span>'}</td>
+      <td data-l="E-mail">${esc(u.Email) || '<span class="mut">-</span>'}</td><td data-l="Situação">${u.Ativo === 'SIM' ? 'Ativa' : 'Desativada'}</td><td><button class="btn sm" data-a="editUnidade" data-id="${esc(u.ID)}">Editar</button></td></tr>`).join('')}</tbody></table></div></div>`;
+  $('#cadQ').oninput = e => { S.cadQ = e.target.value; clearTimeout(S.tC); S.tC = setTimeout(() => { desenharCadastros(); const x = $('#cadQ'); x.focus(); x.setSelectionRange(x.value.length, x.value.length); }, 300); };
+}
+function senhaAleatoria() { const a = 'abcdefghjkmnpqrstuvwxyz23456789'; let s = ''; const r = crypto.getRandomValues(new Uint32Array(8)); r.forEach(n => s += a[n % a.length]); return s; }
+function formUsuario(login) {
+  const u = login ? S.cad.usuarios.find(x => x.Login === login) : { Login: '', Nome: '', Perfil: 'MOTORISTA', Telefone: '', Ativo: 'SIM' };
+  const eu = login && login === S.sessao.usuario.login;
+  modal(`<h2>${login ? 'Editar usuário' : 'Novo usuário'}</h2><form id="fUs"><div class="grid2">
+    <div><label for="uLogin">Login <span class="req">*</span></label><input id="uLogin" value="${esc(u.Login)}" ${login ? 'readonly' : ''} autocapitalize="none" placeholder="ex.: motorista09"></div>
+    <div><label for="uNome">Nome <span class="req">*</span></label><input id="uNome" value="${esc(u.Nome)}" required></div>
+    <div><label for="uPer">Perfil</label><select id="uPer" ${eu ? 'disabled' : ''}>${[['MOTORISTA', 'Motorista'], ['CAAR', 'Equipe CAAR'], ['GERENTE', 'Gerente']].map(([v, t]) => `<option value="${v}" ${u.Perfil === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+    <div><label for="uTel">Telefone</label><input id="uTel" type="tel" value="${esc(u.Telefone)}"></div>
+    <div><label for="uAt">Situação</label><select id="uAt" ${eu ? 'disabled' : ''}><option value="SIM">Ativo</option><option value="NAO" ${u.Ativo === 'NAO' ? 'selected' : ''}>Desativado</option></select></div>
+    <div><label for="uSen">${login ? 'Nova senha (deixe em branco para manter)' : 'Senha'}${login ? '' : ' <span class="req">*</span>'}</label><div class="row"><input id="uSen" class="grow" autocomplete="new-password"><button type="button" class="btn sm" id="uGera">Gerar</button></div></div></div>
+    <p class="mut sm-t">Perfis: Motorista vê só as próprias rotas; Equipe CAAR usa o painel; Gerente também vê estatísticas e cadastra usuários.</p>
+    <p id="uerr" style="color:var(--alert)"></p><button class="btn pri" style="width:100%">Salvar</button></form>`);
+  $('#uGera').onclick = () => { $('#uSen').value = senhaAleatoria(); };
+  $('#fUs').onsubmit = async e => { e.preventDefault();
+    const d = { Login: $('#uLogin').value.trim().toLowerCase(), Nome: $('#uNome').value.trim(), Perfil: $('#uPer').value, Telefone: $('#uTel').value.trim(), Ativo: $('#uAt').value, Senha: $('#uSen').value.trim() };
+    try { const r = await api('usuario_salvar', { novo: !login, usuario: d }); if (!r.ok) return $('#uerr').textContent = r.erro;
+      fecharModal();
+      if (d.Senha) modal(`<h2>Usuário salvo</h2><p>Passe estes dados para <b>${esc(d.Nome)}</b>. A senha não poderá ser vista de novo.</p><p style="font-size:20px">Login: <b>${esc(d.Login)}</b><br>Senha: <b>${esc(d.Senha)}</b></p><button class="btn pri" data-a="fechar">Fechar</button>`);
+      else toast('Usuário atualizado.');
+      await carregarCadastros(true);
+    } catch (err) { $('#uerr').textContent = 'Sem conexão com o servidor.'; } };
+}
+function formUnidade(id) {
+  const u = S.cad.unidades.find(x => x.ID === id);
+  modal(`<h2>${esc(u.Escola)}</h2><p class="mut sm-t">INEP ${esc(u.INEP)} · ${esc(u.Regiao)} · login ${esc(u.Login)}</p><form id="fUn"><div class="grid2">
+    <div><label for="nTel">Telefone</label><input id="nTel" type="tel" value="${esc(u.Contato)}"></div>
+    <div><label for="nEm">E-mail (para mais de um, separe com ;)</label><input id="nEm" type="text" inputmode="email" value="${esc(u.Email)}"></div>
+    <div><label for="nEnd">Endereço</label><input id="nEnd" value="${esc(u.Endereco)}"></div>
+    <div><label for="nBai">Bairro</label><input id="nBai" value="${esc(u.Bairro)}"></div>
+    <div><label for="nAt">Acesso da unidade</label><select id="nAt"><option value="SIM">Ativo</option><option value="NAO" ${u.Ativo === 'NAO' ? 'selected' : ''}>Desativado</option></select></div></div>
+    <p id="nerr" style="color:var(--alert)"></p><button class="btn pri" style="width:100%">Salvar</button></form>`);
+  $('#fUn').onsubmit = async e => { e.preventDefault();
+    try { const r = await api('unidade_salvar', { unidade: { ID: id, Contato: $('#nTel').value.trim(), Email: $('#nEm').value.trim(), Endereco: $('#nEnd').value.trim(), Bairro: $('#nBai').value.trim(), Ativo: $('#nAt').value } });
+      if (!r.ok) return $('#nerr').textContent = r.erro; fecharModal(); toast('Escola atualizada.'); await carregarCadastros(true); }
+    catch (err) { $('#nerr').textContent = 'Sem conexão com o servidor.'; } };
 }
 
 /* =================================================================== impressão */
@@ -527,12 +754,12 @@ async function comprovante(ids) {
   for (const id of ids) {
     let p, r, ass = '', foto = '';
     if (perf === 'MOTORISTA') { p = paradaLocal(S.dados.paradas.find(x => x.Parada_ID === id)); r = S.dados.rotas.find(x => x.Rota_ID === p.Rota_ID); ass = p._f?.assinatura || ''; foto = p._f?.foto || ''; }
-    else if (perf === 'ESCOLA') { p = S.dados.paradas.find(x => x.Parada_ID === id); r = { Avaliacao: p.Avaliacao, Data: p.Data, Motorista_Nome: p.Motorista_Nome }; }
+    else if (perf === 'ESCOLA') { p = S.dados.paradas.find(x => x.Parada_ID === id); r = { Avaliacao: p.Avaliacao, Versao: p.Versao, Data: p.Data, Motorista_Nome: p.Motorista_Nome, Tipo: p.Tipo }; }
     else { p = S.dados.paradas.find(x => x.Parada_ID === id); r = S.dados.rotas.find(x => x.Rota_ID === p.Rota_ID); }
     if (!p || p.Status === 'PENDENTE') continue;
     try { if (!ass && p.Assinatura_ID) ass = (await api('arquivo', { id: p.Assinatura_ID })).dataUrl || ''; if (!foto && p.Foto_ID) foto = (await api('arquivo', { id: p.Foto_ID })).dataUrl || ''; } catch (e) {}
-    const lin = [['Escola', `${p.Escola} (INEP ${p.INEP})`], ['Avaliação', r.Avaliacao], ['Data da rota', dataBR(r.Data)], ['Motorista', r.Motorista_Nome], ['Material previsto', `${p.Material || '-'} · ${p.Volumes || '-'} volume(s)`],
-      ['Situação', STATUS[p.Status] || p.Status], ['Data e hora do registro', dataBR(p.Entregue_em)], ['Recebido por', [p.Recebido_por, p.Funcao].filter(Boolean).join(' · ') || '-'], ['Telefone', p.Telefone || '-'],
+    const lin = [['Escola', `${p.Escola} (INEP ${p.INEP})`], ['Avaliação', rotuloAv(r)], ['Data da rota', dataBR(r.Data)], ['Forma de entrega', p.Modo === 'RETIRADA' || r.Tipo === 'RETIRADA' ? 'Retirada pela escola no setor CAAR' : 'Entrega pelo motorista'], ['Motorista', p.Modo === 'RETIRADA' ? '-' : r.Motorista_Nome], ['Material previsto', `${p.Material || '-'} · ${p.Volumes || '-'} volume(s)`],
+      ['Situação', STATUS[p.Status] || p.Status], ['Data e hora do registro', dataBR(p.Entregue_em)], [p.Modo === 'RETIRADA' ? 'Retirado por' : 'Recebido por', [p.Recebido_por, p.Funcao].filter(Boolean).join(' · ') || '-'], ['Telefone', p.Telefone || '-'],
       ['Volumes entregues', p.Volumes_Entregues || '-'], ['Localização (GPS)', p.Latitude ? `${p.Latitude}, ${p.Longitude} (±${p.Precisao_m} m)` : 'não registrada'], ['Anotações do motorista', p.Anotacao_Motorista || '-'],
       ['Confirmação da escola', p.Confirmado_em ? `${p.Confirmacao === 'OK' ? 'Confirmado' : 'Problema informado'} por ${p.Confirmado_por} em ${dataBR(p.Confirmado_em)}` : 'pendente'], ['Anotações da escola', p.Anotacao_Escola || '-']];
     html += `<div class="comp">${cabecalho()}<h1>${esc((S.sessao.config || {}).TITULO || 'COMPROVANTE DE ENTREGA')}</h1><p style="text-align:right;font-size:10pt">Nº ${esc(p.Parada_ID)}/${esc(String(r.Data).slice(0, 4))}</p>
@@ -545,9 +772,9 @@ async function comprovante(ids) {
 function folhaRota(id) {
   const r = S.dados.rotas.find(x => x.Rota_ID === id), ps = S.dados.paradas.filter(p => p.Rota_ID === id).sort((a, b) => a.Ordem - b.Ordem);
   const un = x => (S.dados.unidades || []).find(u => u.ID === x) || {};
-  imprimir(`<div class="comp">${cabecalho()}<h1>FOLHA DE ROTA · ${esc(r.Avaliacao)}</h1><p>Rota ${esc(r.Rota_ID)} · ${esc(dataBR(r.Data))} · Motorista: ${esc(r.Motorista_Nome)}${r.Descricao ? ' · ' + esc(r.Descricao) : ''}</p>
+  imprimir(`<div class="comp">${cabecalho()}<h1>FOLHA DE ROTA · ${esc(rotuloAv(r))}</h1><p>Rota ${esc(r.Rota_ID)} · ${esc(dataBR(r.Data))} · Motorista: ${esc(r.Motorista_Nome)}${r.Descricao ? ' · ' + esc(r.Descricao) : ''}</p>
    <table><thead><tr><th>#</th><th>Escola / endereço</th><th>Material</th><th>Vol.</th><th style="width:22%">Nome e função de quem recebeu</th><th style="width:9%">Hora</th><th style="width:20%">Assinatura</th></tr></thead>
-   <tbody>${ps.map(p => `<tr style="height:16mm"><td>${esc(p.Ordem)}</td><td><b>${esc(p.Escola)}</b><br><small>${esc(un(p.Unidade_ID).Endereco)} ${esc(un(p.Unidade_ID).Bairro)}</small></td><td>${esc(p.Material)}</td><td>${esc(p.Volumes)}</td><td></td><td></td><td></td></tr>`).join('')}</tbody></table>
+   <tbody>${ps.map(p => `<tr style="height:16mm"><td>${esc(p.Ordem)}</td><td><b>${esc(p.Escola)}</b><br><small>${esc(un(p.Unidade_ID).Endereco)} ${esc(un(p.Unidade_ID).Bairro)}${un(p.Unidade_ID).Contato ? ' · Tel. ' + esc(un(p.Unidade_ID).Contato) : ''}</small></td><td>${esc(p.Material)}</td><td>${esc(p.Volumes)}</td><td></td><td></td><td></td></tr>`).join('')}</tbody></table>
    <p class="rod">Use esta folha apenas como reserva. O registro oficial é o feito no aplicativo.</p></div>`);
 }
 function imprimir(html) {
@@ -568,6 +795,9 @@ document.addEventListener('click', e => {
     aba: () => { S.aba = id; desenharCAAR(); }, detalhe: () => detalheCAAR(id), novaRota: formRota, novoAviso: () => formAviso(),
     avisoEscola: () => { const p = S.dados.paradas.find(x => x.Parada_ID === id); formAviso([p.Unidade_ID], id, 'Aviso para ' + p.Escola); },
     csv: exportarCSV,
+    saida: () => registrarSaida(id), retirada: () => formRetirada(), retiradaParada: () => formRetirada(id),
+    avisoRota: () => formAviso(null, '', 'Aviso às escolas da rota ' + id, id),
+    novoUsuario: () => formUsuario(null), editUsuario: () => formUsuario(id), editUnidade: () => formUnidade(id),
     cancelar: () => modal(`<h2>Cancelar a rota ${esc(id)}?</h2><p>As paradas deixam de aparecer para o motorista e para as escolas. Os registros já feitos continuam na planilha.</p><div class="row"><button class="btn alert" data-a="cancelarSim" data-id="${esc(id)}">Cancelar rota</button><button class="btn" data-a="fechar">Voltar</button></div>`),
     cancelarSim: async () => { try { const r = await api('cancelar_rota', { rota_id: id }); fecharModal(); toast(r.ok ? 'Rota cancelada.' : r.erro); telaCAAR(true); } catch (err) { toast('Sem conexão.'); } }
   })[a]?.();
